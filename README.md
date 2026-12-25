@@ -14,8 +14,7 @@ Loot rolls and raid leading for WoW Forever, in one light addon. Roll off items 
 - **Roll time:** 20 seconds by default; change it with `/baton roll 30` (5 to 120).
 
 ### Roll popup for raiders
-- Everyone in the raid with Baton gets a popup when a roll-off starts: the item (hover for its tooltip), a countdown bar, and **Roll MS**, **Roll OS** and **Pass**.
-- Compact, like the roll bar: the item, one status line (time left, your roll, or who won), **MS**, **OS** and **Pass**, and a timer line. It gets a gold edge when you win.
+- Everyone in the raid with Baton gets a compact popup when a roll-off starts: the item (hover for its tooltip), one status line (time left, your roll, or who won), **MS**, **OS** and **Pass**, and a timer line. It gets a gold edge when you win.
 - **Works with Gargul too:** when the master looter rolls items out with Gargul, you get the same popup (no need to install Gargul). It closes the rolls on "Stop your rolls!" and shows who won when the item is awarded.
 - It closes a second after you roll, and pops back up with "You won it!" if you win.
 - Raiders without Baton just type `/roll` as usual. Their rolls still count.

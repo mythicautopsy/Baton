@@ -8,6 +8,7 @@
 ## AddonCompartmentFunc: Baton_OnAddonCompartmentClick
 ## X-Website: https://github.com/mythicautopsy/Baton
 ## X-License: MIT
+## X-Curse-Project-ID: 1902842
 
 Core.lua
 Skin.lua
