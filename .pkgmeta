@@ -1,0 +1,8 @@
+package-as: Baton
+
+manual-changelog: CHANGELOG.md
+
+ignore:
+  - .github
+  - Baton-logo-400.png
+  - CLAUDE.md

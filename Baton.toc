@@ -1,0 +1,23 @@
+## Interface: 16001
+## Title: Baton
+## Notes: Loot rolls and raid leading for WoW Forever: roll-offs with +1, a roll popup, Need / Greed / Pass rows, master loot, a loot log for Discord, and a raid bar with ready check, pull and markers.
+## Author: mythicautopsy - The Monsoon Brigade @ Alliance PVE
+## Version: 1.0.0
+## SavedVariables: BatonDB
+## IconTexture: Interface\Icons\INV_Misc_Dice_02
+## AddonCompartmentFunc: Baton_OnAddonCompartmentClick
+## X-Website: https://github.com/mythicautopsy/Baton
+## X-License: MIT
+
+Core.lua
+Skin.lua
+Session.lua
+Rolls.lua
+Loot.lua
+RollPopup.lua
+GroupRolls.lua
+MasterLoot.lua
+LogPanel.lua
+LootCard.lua
+RaidBar.lua
+Baton.lua
