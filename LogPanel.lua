@@ -665,11 +665,6 @@ local function CreateSettingsPage(parent)
         if on ~= (ns.db.raidBar ~= false) then ns.ToggleRaidBar() end
     end)
     PlaceControl(rb, page.raidBar, top)
-    _, _, top = CardRow(rb, "Double-click to mark", "Double-click an enemy or player for a ring of markers. Works in combat.", 40)
-    page.dblMark = Skin.Toggle(rb, function(on)
-        if on ~= (ns.db.dblMark ~= false) then ns.ToggleDoubleClickMark() end
-    end)
-    PlaceControl(rb, page.dblMark, top)
     CardRow(rb, "Pull time", "Right-click Pull on the bar to change it there too.", 0, 34)
     page.pullChips = {}
     local prevP
@@ -694,7 +689,6 @@ local function CreateSettingsPage(parent)
         { "/baton de <name>", "set the disenchanter" },
         { "/baton test", "Test mode" },
         { "/baton bar", "raid bar on/off" },
-        { "/baton mark", "double-click marking on/off" },
     }
     for _, l in ipairs(lines) do
         local t = Skin.Text(keys, Skin.FontSmall)
@@ -733,7 +727,6 @@ function RefreshSettings()
     for v, chip in pairs(page.scaleChips) do chip:SetSelected(math.abs(v - sc) < 0.01) end
     page.sounds:SetChecked(ns.db.lootSounds ~= false)
     page.raidBar:SetChecked(ns.db.raidBar ~= false)
-    page.dblMark:SetChecked(ns.db.dblMark ~= false)
     local ps = tonumber(ns.db.pullSeconds) or 10
     for v, chip in pairs(page.pullChips) do chip:SetSelected(v == ps) end
     local de = ns.Disenchanter and ns.Disenchanter()

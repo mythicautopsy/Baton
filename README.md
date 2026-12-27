@@ -21,9 +21,9 @@ Loot rolls and raid leading for WoW Forever, in one light addon. Roll off items 
 
 ### Need / Greed / Pass (group loot)
 - **Roll bar:** one row per drop, from the moment it drops to the winner. Each row has the item icon with its **item level** in the corner, the name in its quality colour, **Need / Greed / Pass** pill buttons that show **how many picked each**, and a **timer bar** with the seconds left (red in the last 5). A choice the game won't allow is greyed out, with the reason on hover.
-- **After you pick**, the row shrinks to one thin line: a small icon, the item, and the timer bar with your choice and roll ("✓ Greed · 64"), so it takes little room while the others pick. When the roll ends, it shows the winner ("Won: Molly · Need 91"), then fades away after 5 seconds.
+- **After you pick**, the row shrinks to one thin line: a small icon, the item, and the timer bar with your choice and roll ("✓ Greed · 64"), so it takes little room while the others pick. When the roll ends, every row shrinks to the thin line and shows the winner ("Won: Molly · Need 91"), then fades away after 2 to 3 seconds.
 - **Hover a row** for the item and everyone's picks and rolls, class-coloured: winner first, then highest roll, passes last, with yours marked "(me)".
-- **Loot rolls window:** every roll of this run in a table: the item, your pick and the result ("Rolling · 12s", "Won by Molly · Greed 88", "Everyone passed"). Click an item for everyone's picks and rolls. It only opens when you ask for it: type `/loot`, or use the **Rolls** button under the bar or Settings. It clears when you leave the group.
+- **Loot rolls window:** every roll of this run in a small table: the item and the winner in their class colour (a gold "You" on rows you won). Hover the item for its tooltip, or the winner for everyone's picks and rolls (winner first); shift-click to link the item in chat. Click an item for everyone's picks and rolls. It only opens when you ask for it: type `/loot`, or use the **Rolls** button under the bar or Settings. It clears when you leave the group.
 - **You won:** a short note shows for a few seconds when you win.
 - Results come from the game's loot roll history, with the loot chat as a backup.
 - The game's big roll popups are hidden while these are on (`/baton rolls toggle` turns them off; `/reload` to get the game's popups back). `/baton rolls test` shows sample rows so you can drag the bar where you want it.
@@ -53,11 +53,12 @@ Loot rolls and raid leading for WoW Forever, in one light addon. Roll off items 
 
 ### Raid bar
 A small strip for raid leaders, shown only when you're in a group and can use it (in a party, or as raid leader or assist). Drag the gold dots on its left to move it; right-click them to lock it in place. The rows are labelled Target and Ground so the two kinds of markers don't get mixed up.
-- **Ready** runs a ready check. **Pull 10** starts the game's countdown for everyone (click again to cancel; right-click to pick 5, 10 or 15 seconds).
+- **Ready** runs a ready check and shows it live: a green fill with how many have answered (12/20), then "All ready" or "3 not ready" for 10 seconds. Hover it to see who isn't ready.
+- **Pull 10** starts the game's countdown for everyone and counts down on the button with a draining bar (red for the last 3 seconds); click again to cancel, right-click to pick 5, 10 or 15 seconds. When everyone is ready, Pull gets a gold edge for a few seconds.
+- Ready checks and pulls started by another leader or assist show on your bar too.
 - **Loot** shows the current loot method (Group loot, or Master · Epic) and switches between master loot (you) and group loot. Right-click to choose the master loot threshold (Uncommon, Rare or Epic).
 - **Target markers:** click one to mark your target, click it again to take it off; the last button clears them all.
 - **Ground markers:** click one, then click the ground to place it; right-click removes it, the last button clears them all. These work in combat.
-- **Double-click to mark:** double-click an enemy or player and a ring of the 8 markers opens at your cursor. Pick one to mark them, pick their current marker (or the middle) to take it off. Works in combat; closes on its own if you move away. In a raid it needs leader or assist. Turn it off in Settings or with `/baton mark`.
 - Turn the bar off in Settings, or with `/baton bar`.
 
 ### Test mode
@@ -77,7 +78,6 @@ Try everything on your own from the **Test mode** tab (or `/baton test`). Each s
 | `/baton settings` | Opens the Settings tab |
 | `/baton card` | Opens the loot card for the latest night |
 | `/baton bar` | Turns the raid bar on or off |
-| `/baton mark` | Turns double-click marking on or off |
 | `/baton testroll` | Practice roll-off on your own: fake raiders roll, you award, nothing goes to chat |
 | `/baton de <name>` | Sets the disenchanter (or target them and type `/baton de`; `/baton de clear` removes it) |
 | `/loot` or `/baton rolls` | Opens Loot rolls: every group loot roll this run |

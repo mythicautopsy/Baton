@@ -217,8 +217,8 @@ local function SubText(rec)
 end
 
 local Picked
-local LINGER = 8 -- seconds a finished row stays before it fades away
-local LINGER_SLIM = 5 -- the same for a row you already picked on
+local LINGER = 3 -- seconds a finished row stays before it fades away
+local LINGER_SLIM = 2 -- the same for a row you already picked on
 
 -- Item level for the icon corner (nil until the game has the item info)
 local function ItemLevel(rec)
@@ -303,14 +303,14 @@ local function MakeChoiceButton(r, choice)
 end
 
 -- Everyone's picks for the hover: winner first, then highest roll, passes last
-local function AddPicksToTooltip(rec)
+local function AddPicksToTooltip(rec, noSpacer)
     local list = SortedPicks(rec)
     if rec.winner then
         for i, p in ipairs(list) do
             if ns.FirstName(p.name) == ns.FirstName(rec.winner) then table.remove(list, i) table.insert(list, 1, p) break end
         end
     end
-    GameTooltip:AddLine(" ")
+    if not noSpacer then GameTooltip:AddLine(" ") end
     if #list == 0 then
         GameTooltip:AddLine("No picks yet.", 0.58, 0.6, 0.66)
         return
@@ -427,7 +427,7 @@ end
 local function UpdateRow(r)
     local rec = r.rec
     if not rec then return end
-    SetSlim(r, rec.picked ~= nil and not rec.sample)
+    SetSlim(r, (rec.picked ~= nil or rec.finished or rec.ended or rec.settled) and not rec.sample)
     local q = Skin.QUALITY_RGB[rec.quality or 1] or Skin.QUALITY_RGB[1]
     local n = Counts(rec)
     local over = rec.finished or rec.ended
@@ -564,6 +564,11 @@ local function Finish(rec, winner, choice, roll)
     rec.allPassed = not winner
     rec.winChoice = p and p.choice or choice
     rec.winRoll = p and p.roll or roll
+    if winner then
+        local ok, _, class = pcall(UnitClass, winner)
+        if not (ok and class) then ok, _, class = pcall(UnitClass, Short(winner)) end
+        if ok and type(class) == "string" and not ns.IsSecret(class) then rec.winClass = class end
+    end
     rec.activity = GetTime()
     rec.doneAt = GetTime()
     if winner and IsMe(winner) and not rec.sample then ShowToast(rec) end
@@ -638,6 +643,7 @@ end
 
 local expanded = {}
 local lines = {}
+ns._rollLines = lines
 local CreateWindow
 
 local function PickSummary(rec)
@@ -657,8 +663,8 @@ local function PickSummary(rec)
 end
 
 -- Compact table: 18px rows, small text, a 14px icon per item
-local WIN_W, LINE_H, MAX_LINES = 340, 18, 10
-local COL_YOU, COL_WIN = 168, 214
+local WIN_W, LINE_H, MAX_LINES = 320, 18, 10
+local COL_WIN = 200 -- ITEM | WINNER; picks and rolls are in the hover
 
 local function Line(i)
     local l = lines[i]
@@ -668,19 +674,20 @@ local function Line(i)
     l.hl = l:CreateTexture(nil, "HIGHLIGHT")
     l.hl:SetAllPoints()
     l.hl:SetColorTexture(1, 1, 1, 0.05)
+    l.mine = l:CreateTexture(nil, "BACKGROUND")
+    l.mine:SetPoint("TOPLEFT", -4, 0)
+    l.mine:SetPoint("BOTTOMRIGHT", 4, 0)
+    l.mine:SetColorTexture(Skin.C.accent[1], Skin.C.accent[2], Skin.C.accent[3], 0.12)
+    l.mine:Hide()
     l.icon = l:CreateTexture(nil, "ARTWORK")
     l.icon:SetSize(14, 14)
     l.icon:SetPoint("LEFT", 0, 0)
     l.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     l.item = Skin.Text(l, Skin.FontSmall)
     l.item:SetPoint("LEFT", l.icon, "RIGHT", 5, 0)
-    l.item:SetWidth(COL_YOU - 24)
+    l.item:SetWidth(COL_WIN - 24)
     l.item:SetJustifyH("LEFT")
     l.item:SetWordWrap(false)
-    l.you = Skin.Text(l, Skin.FontSmall)
-    l.you:SetPoint("LEFT", COL_YOU, 0)
-    l.you:SetWidth(COL_WIN - COL_YOU - 4)
-    l.you:SetJustifyH("LEFT")
     l.status = Skin.Text(l, Skin.FontSmall)
     l.status:SetPoint("LEFT", COL_WIN, 0)
     l.status:SetPoint("RIGHT", 0, 0)
@@ -689,28 +696,57 @@ local function Line(i)
     l.detail = Skin.Text(win.content, Skin.FontSmall)
     l.detail:SetJustifyH("LEFT")
     l.detail:SetJustifyV("TOP")
+    -- Shift-click links the item in chat
     l:SetScript("OnClick", function(self)
-        if self.rec then expanded[self.rec.id] = not expanded[self.rec.id] Refresh() end
+        if self.rec and self.rec.link and IsModifiedClick("CHATLINK") and ChatEdit_InsertLink then
+            ChatEdit_InsertLink(self.rec.link)
+        end
     end)
+    -- Hover the item: its tooltip
     l:SetScript("OnEnter", function(self)
-        if not self.rec or not self.rec.link then return end
+        if not self.rec then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        pcall(GameTooltip.SetHyperlink, GameTooltip, self.rec.link)
-        GameTooltip:AddLine("Click for everyone's picks and rolls.", 0.58, 0.6, 0.66)
+        if self.rec.link then pcall(GameTooltip.SetHyperlink, GameTooltip, self.rec.link)
+        else GameTooltip:AddLine(self.rec.name or "?", 1, 1, 1) end
         GameTooltip:Show()
     end)
+    -- Hover the winner: only everyone's picks and rolls (winner first)
+    l.winHit = CreateFrame("Button", nil, l)
+    l.winHit:SetPoint("TOPLEFT", l, "TOPLEFT", COL_WIN, 0)
+    l.winHit:SetPoint("BOTTOMRIGHT", l, "BOTTOMRIGHT", 0, 0)
+    l.winHit:SetScript("OnEnter", function(self)
+        local rec = l.rec
+        if not rec then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Rolls", 1, 0.82, 0)
+        AddPicksToTooltip(rec, true)
+        GameTooltip:Show()
+    end)
+    l.winHit:SetScript("OnLeave", GameTooltip_Hide)
+    l.winHit:SetScript("OnClick", function() l:Click() end)
     l:SetScript("OnLeave", GameTooltip_Hide)
     lines[i] = l
     return l
 end
 
 -- Short result for the table: "Molly Mini 80" with the roll in its colour
+-- The winner in their class colour (gold "You" for you); how they won
+-- and everyone's rolls are in the hover
 local function ShortResult(rec)
     if rec.finished then
         if not rec.winner then return Skin.DIM .. "All passed|r" end
-        local who = IsMe(rec.winner) and (Skin.GOOD .. "You|r") or Short(rec.winner)
-        local roll = rec.winRoll and ((COLOR_OF[rec.winChoice] or Skin.MUTED) .. " " .. rec.winRoll .. "|r") or ""
-        return who .. roll
+        local who
+        if IsMe(rec.winner) then
+            who = Skin.ACCENT .. "You|r"
+        else
+            local class = rec.winClass
+            if not class then
+                local ok, _, c = pcall(UnitClass, rec.winner)
+                if ok and type(c) == "string" and not ns.IsSecret(c) then class = c end
+            end
+            who = ns.ColorName(Short(rec.winner), class)
+        end
+        return who
     end
     if rec.ended then return Skin.DIM .. (rec.settled and "Ended" or "...") .. "|r" end
     return Skin.ACCENT .. math.max(0, math.ceil((rec.ends or 0) - GetTime())) .. "s|r"
@@ -736,21 +772,11 @@ local function RefreshWindow()
         local q = Skin.QUALITY_RGB[rec.quality or 1] or Skin.QUALITY_RGB[1]
         l.item:SetText((rec.name or "?") .. ((rec.count or 1) > 1 and (" ×" .. rec.count) or ""))
         l.item:SetTextColor(q[1], q[2], q[3])
-        l.you:SetText(rec.picked ~= nil and (COLOR_OF[rec.picked] .. LABEL_OF[rec.picked] .. "|r") or (Skin.DIM .. "-|r"))
+        l.mine:SetShown(rec.finished and rec.winner ~= nil and IsMe(rec.winner) or false)
         l.status:SetText(ShortResult(rec))
         l:Show()
         y = y + LINE_H
-        if expanded[rec.id] then
-            local d = PickSummary(rec)
-            l.detail:ClearAllPoints()
-            l.detail:SetPoint("TOPLEFT", win.content, "TOPLEFT", 19, -y)
-            l.detail:SetPoint("RIGHT", win.content, "RIGHT", 0, 0)
-            l.detail:SetText(table.concat(d, "\n"))
-            l.detail:Show()
-            y = y + #d * 14 + 4
-        else
-            l.detail:Hide()
-        end
+        l.detail:Hide()
     end
     for i = n + 1, #lines do lines[i]:Hide() lines[i].detail:Hide() lines[i].rec = nil end
     win.content:SetHeight(math.max(1, y))
@@ -814,7 +840,7 @@ function CreateWindow()
         GameTooltip:Show()
     end)
     clear:SetScript("OnLeave", GameTooltip_Hide)
-    local heads = { { "ITEM", 0 }, { "YOU", COL_YOU }, { "WINNER", COL_WIN } }
+    local heads = { { "ITEM", 0 }, { "WINNER", COL_WIN } }
     for _, h in ipairs(heads) do
         local t = Skin.Text(win, Skin.FontLabel)
         t:SetText(h[1])
@@ -916,7 +942,7 @@ function ns._TickGroupRolls()
                 if now >= (rec.ends or 0) then todo[#todo + 1] = { "test", rec } end
             elseif not rec.ended then
                 if now > (rec.ends or 0) + 3 then todo[#todo + 1] = { "end", rec } end
-            elseif not rec.settled and now - (rec.endedAt or now) > 5 then
+            elseif not rec.settled and now - (rec.endedAt or now) > 2 then
                 todo[#todo + 1] = { "settle", rec }
             end
         end
@@ -1314,6 +1340,13 @@ function ns.ResolveTestRoll(rec)
     if win1 then entry.winRoll = { choice = LABEL[win1.choice], roll = win1.roll } end
     raid.loot[#raid.loot + 1] = entry
     Finish(rec, win1 and win1.name or nil)
+    -- Test raiders aren't in your group, so take their class from the test list
+    if win1 and not rec.winClass then
+        for _, t in ipairs(ns.TEST_ROLLERS or {}) do
+            if ns.FirstName(t[1]) == ns.FirstName(win1.name) then rec.winClass = t[2] break end
+        end
+        Refresh()
+    end
     if ns.RefreshUI then ns.RefreshUI() end
 end
 

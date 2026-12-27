@@ -143,7 +143,6 @@ local HELP = {
     "/loot - open or close the Loot rolls table (same as /baton rolls)",
     "/baton card - loot card of the latest night, to screenshot for Discord",
     "/baton bar - raid bar on/off (ready check, pull, loot method, target and ground markers)",
-    "/baton mark - double-click a unit to pick a marker, on/off",
     "/baton test - Test mode: practise a raid roll-off, the roll popup, group loot or master loot",
     "/baton testroll - practice roll-off on your own",
     "/baton de <name> - set the disenchanter (or target them and type /baton de)",
@@ -195,8 +194,6 @@ SlashCmdList.BATON = function(msg)
         ns.ShowLootCard(id)
     elseif cmd == "bar" then
         ns.ToggleRaidBar()
-    elseif cmd == "mark" then
-        ns.ToggleDoubleClickMark()
     elseif cmd == "settings" or cmd == "options" then
         ns.ShowSettings()
     elseif cmd == "de" or cmd == "disenchanter" then

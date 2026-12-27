@@ -38,7 +38,15 @@ end
 ------------------------------------------------------------------------
 -- Actions
 ------------------------------------------------------------------------
-local pullEnds = 0
+local pullEnds, pullTotal = 0, 0
+
+-- A countdown started (by you or another leader): remember when it ends
+local function OnPullStart(secs)
+    secs = tonumber(secs)
+    if not secs or ns.IsSecret(secs) or secs <= 0 then return end
+    pullTotal = secs
+    pullEnds = GetTime() + secs
+end
 
 local function Pull()
     local secs = tonumber(ns.db.pullSeconds) or 10
@@ -56,9 +64,64 @@ local function Pull()
         print(ns.CHAT .. "the pull countdown isn't available on this client.")
         return
     end
-    pullEnds = GetTime() + secs
+    OnPullStart(secs)
     ns.RefreshRaidBar()
-    C_Timer.After(secs + 0.2, function() if GetTime() >= pullEnds then ns.RefreshRaidBar() end end)
+end
+
+------------------------------------------------------------------------
+-- Ready check and pull state (yours or another leader's)
+------------------------------------------------------------------------
+local rc = { active = false, ends = 0, total = 30, showUntil = 0, pullHint = 0 }
+
+local function GroupUnits()
+    local units = {}
+    if IsInRaid() then
+        for i = 1, (GetNumGroupMembers() or 0) do units[#units + 1] = "raid" .. i end
+    else
+        units[1] = "player"
+        for i = 1, 4 do units[#units + 1] = "party" .. i end
+    end
+    return units
+end
+
+-- Everyone's answer: counts, and who is not ready / hasn't answered
+local function ReadCheck()
+    local ready, total, notReady, waiting = 0, 0, {}, {}
+    if not GetReadyCheckStatus then return ready, total, notReady, waiting end
+    for _, u in ipairs(GroupUnits()) do
+        if UnitExists(u) then
+            local ok, status = pcall(GetReadyCheckStatus, u)
+            if ok and type(status) == "string" and not ns.IsSecret(status) then
+                total = total + 1
+                local okN, name = pcall(UnitName, u)
+                local okC, _, class = pcall(UnitClass, u)
+                if not okN or ns.IsSecret(name) then name = "?" end
+                if not okC or ns.IsSecret(class) then class = nil end
+                if status == "ready" then ready = ready + 1
+                elseif status == "notready" then notReady[#notReady + 1] = { name = name, class = class }
+                else waiting[#waiting + 1] = { name = name, class = class } end
+            end
+        end
+    end
+    return ready, total, notReady, waiting
+end
+
+local function OnReadyCheckStart(timeLeft)
+    rc.active = true
+    rc.total = tonumber(timeLeft) or 30
+    if ns.IsSecret(rc.total) then rc.total = 30 end
+    rc.ends = GetTime() + rc.total
+    rc.ready, rc.count, rc.notReady, rc.waiting = 0, 0, {}, {}
+end
+
+local function OnReadyCheckEnd()
+    if not rc.active then return end
+    rc.active = false
+    -- Anyone still waiting when it ends counts as not ready
+    for _, w in ipairs(rc.waiting or {}) do rc.notReady[#rc.notReady + 1] = w end
+    rc.waiting = {}
+    rc.showUntil = GetTime() + 10
+    if #rc.notReady == 0 and (rc.count or 0) > 0 then rc.pullHint = GetTime() + 8 end
 end
 
 local function LootMethod()
@@ -120,6 +183,31 @@ local function TextButton(label, w, onClick, tipTitle, tipText)
     b:SetScript("OnClick", onClick)
     if tipTitle then Skin.Tooltip(b, tipTitle, tipText) end
     return b
+end
+
+-- A thin fill inside a button: grows (ready check) or drains (pull)
+local function AddFill(b)
+    b.fill = b:CreateTexture(nil, "ARTWORK")
+    b.fill:SetPoint("TOPLEFT", 1, -1)
+    b.fill:SetPoint("BOTTOMLEFT", 1, 1)
+    b.fill:SetWidth(1)
+    b.fill:Hide()
+end
+
+local function SetFill(b, frac, r, g, bl, a)
+    if not frac or frac <= 0 then b.fill:Hide() return end
+    b.fill:SetColorTexture(r, g, bl, a or 0.28)
+    b.fill:SetWidth(math.max(1, (b:GetWidth() - 2) * math.min(1, frac)))
+    b.fill:Show()
+end
+
+local function NameList(list, max)
+    local out = {}
+    for i, p in ipairs(list) do
+        if i > max then out[#out + 1] = "|cff9499a8+" .. (#list - max) .. " more|r" break end
+        out[#out + 1] = ns.ColorName(ns.FirstName and ns.FirstName(p.name) or p.name, p.class)
+    end
+    return table.concat(out, ", ")
 end
 
 local function IconButton(parent, icon, size)
@@ -214,9 +302,27 @@ local function CreateBar()
 
     -- Row 1: Ready, Pull, Loot
     local rowW = 9 * BTN + 8 * gap
-    local readyW, pullW = 58, 62
-    bar.ready = TextButton("Ready", readyW, function() if DoReadyCheck then DoReadyCheck() end end,
-        "Ready check", "Ask the group if everyone is ready.")
+    local readyW, pullW = 68, 58
+    bar.ready = TextButton("Ready", readyW, function() if DoReadyCheck then DoReadyCheck() end end)
+    AddFill(bar.ready)
+    bar.ready:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Ready check", 1, 1, 1)
+        local list = rc.active and rc or ((GetTime() < rc.showUntil) and rc or nil)
+        if list then
+            GameTooltip:AddLine((rc.active and "In progress: " or "Last check: ") .. (rc.ready or 0) .. " of " .. (rc.count or 0) .. " ready", 0.8, 0.8, 0.8)
+            if rc.notReady and #rc.notReady > 0 then
+                GameTooltip:AddLine("|cffe06c5cNot ready:|r " .. NameList(rc.notReady, 12), 1, 1, 1, true)
+            end
+            if rc.waiting and #rc.waiting > 0 then
+                GameTooltip:AddLine("|cff9499a8No answer yet:|r " .. NameList(rc.waiting, 12), 1, 1, 1, true)
+            end
+        else
+            GameTooltip:AddLine("Ask the group if everyone is ready. The button then shows who answered.", 0.8, 0.8, 0.8, true)
+        end
+        GameTooltip:Show()
+    end)
+    bar.ready:HookScript("OnLeave", GameTooltip_Hide)
     bar.ready:SetPoint("TOPLEFT", left, -pad)
     bar.pull = TextButton("Pull", pullW, function(_, button)
         if button == "RightButton" then
@@ -229,7 +335,19 @@ local function CreateBar()
         else
             Pull()
         end
-    end, "Pull countdown", "Starts the game's countdown for everyone. Click again to cancel. Right-click to choose 5, 10 or 15 seconds.")
+    end)
+    AddFill(bar.pull)
+    bar.pull:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Pull countdown", 1, 1, 1)
+        if GetTime() < pullEnds then
+            GameTooltip:AddLine("Counting down. Click to cancel it for everyone.", 0.8, 0.8, 0.8, true)
+        else
+            GameTooltip:AddLine("Starts the game's countdown for everyone. Right-click to choose 5, 10 or 15 seconds.", 0.8, 0.8, 0.8, true)
+        end
+        GameTooltip:Show()
+    end)
+    bar.pull:HookScript("OnLeave", GameTooltip_Hide)
     bar.pull:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     bar.pull:SetPoint("LEFT", bar.ready, "RIGHT", gap, 0)
     bar.loot = TextButton("Loot", rowW - readyW - pullW - 2 * gap, function(_, button)
@@ -328,16 +446,72 @@ local function CreateBar()
     clearW:SetPoint("TOPLEFT", left + 8 * (BTN + gap), -(pad + 2 * (BTN + gap)))
 
     bar:SetSize(width, pad * 2 + 3 * BTN + 2 * gap)
+    local acc = 0
+    bar:SetScript("OnUpdate", function(_, dt)
+        acc = acc + dt
+        if acc < 0.1 then return end
+        acc = 0
+        local now = GetTime()
+        if rc.active or now < rc.showUntil + 0.2 or now < pullEnds + 0.2 or now < rc.pullHint + 0.2 or bar.pull.hinted then
+            pcall(UpdateLive)
+        end
+    end)
     bar:Hide()
 end
 
 ------------------------------------------------------------------------
 -- Showing and refreshing
 ------------------------------------------------------------------------
+-- Ready and Pull texts and fills, refreshed while something is running
+local function UpdateLive()
+    if not bar then return end
+    local now = GetTime()
+    -- Ready
+    if rc.active then
+        rc.ready, rc.count, rc.notReady, rc.waiting = ReadCheck()
+        bar.ready:SetText((rc.ready or 0) .. "/" .. (rc.count or 0))
+        local frac = (rc.count or 0) > 0 and (rc.ready / rc.count) or 0
+        SetFill(bar.ready, frac, 0.36, 0.84, 0.54)
+        if now > rc.ends + 1 then OnReadyCheckEnd() end
+    elseif now < rc.showUntil then
+        local n = #(rc.notReady or {})
+        if n == 0 then
+            bar.ready:SetText("|cff5bd68aAll ready|r")
+            SetFill(bar.ready, 1, 0.36, 0.84, 0.54, 0.18)
+        else
+            bar.ready:SetText("|cffe06c5c" .. n .. " not ready|r")
+            SetFill(bar.ready, 1, 0.88, 0.42, 0.36, 0.18)
+        end
+    else
+        bar.ready:SetText("Ready")
+        SetFill(bar.ready, 0)
+    end
+    -- Pull
+    local secs = tonumber(ns.db.pullSeconds) or 10
+    local left = pullEnds - now
+    if left > 0 then
+        local shown = math.ceil(left)
+        bar.pull:SetText((left <= 3 and "|cffe06c5c" or "") .. "Pull " .. shown .. (left <= 3 and "|r" or ""))
+        local frac = pullTotal > 0 and left / pullTotal or 0
+        if left <= 3 then SetFill(bar.pull, frac, 0.88, 0.42, 0.36, 0.35)
+        else SetFill(bar.pull, frac, Skin.C.accent[1], Skin.C.accent[2], Skin.C.accent[3], 0.3) end
+    else
+        bar.pull:SetText("Pull " .. secs)
+        SetFill(bar.pull, 0)
+    end
+    -- Everyone ready: a gold edge on Pull for a few seconds
+    if now < rc.pullHint and left <= 0 then
+        bar.pull:SetBackdropBorderColor(Skin.C.accent[1], Skin.C.accent[2], Skin.C.accent[3], 1)
+        bar.pull.hinted = true
+    elseif bar.pull.hinted then
+        bar.pull.hinted = false
+        bar.pull:SetBackdropBorderColor(Skin.C.border[1], Skin.C.border[2], Skin.C.border[3], 1)
+    end
+end
+
 function ns.RefreshRaidBar()
     if not bar then return end
-    local secs = tonumber(ns.db.pullSeconds) or 10
-    bar.pull:SetText(GetTime() < pullEnds and "Cancel" or ("Pull " .. secs))
+    UpdateLive()
     local m = LootMethod()
     local isML = m == "master"
     local q = QUALITY_NAME[tonumber(ns.db.mlThreshold) or 4] or "Epic"
@@ -372,9 +546,34 @@ end
 
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_LOGIN", "GROUP_ROSTER_UPDATE", "PARTY_LEADER_CHANGED", "PLAYER_REGEN_ENABLED" }) do ev:RegisterEvent(e) end
-pcall(ev.RegisterEvent, ev, "PARTY_LOOT_METHOD_CHANGED")
-ev:SetScript("OnEvent", function(_, event)
-    if event == "PARTY_LOOT_METHOD_CHANGED" then
+for _, e in ipairs({ "PARTY_LOOT_METHOD_CHANGED", "READY_CHECK", "READY_CHECK_CONFIRM", "READY_CHECK_FINISHED",
+    "START_PLAYER_COUNTDOWN", "CANCEL_PLAYER_COUNTDOWN", "START_TIMER" }) do
+    pcall(ev.RegisterEvent, ev, e)
+end
+ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
+    if event == "READY_CHECK" then
+        OnReadyCheckStart(a2)
+        ns.RefreshRaidBar()
+    elseif event == "READY_CHECK_CONFIRM" then
+        ns.RefreshRaidBar()
+    elseif event == "READY_CHECK_FINISHED" then
+        if rc.active then rc.ready, rc.count, rc.notReady, rc.waiting = ReadCheck() end
+        OnReadyCheckEnd()
+        ns.RefreshRaidBar()
+    elseif event == "START_PLAYER_COUNTDOWN" then
+        -- (initiatedBy, timeRemaining, totalTime)
+        OnPullStart(a2)
+        ns.RefreshRaidBar()
+    elseif event == "START_TIMER" then
+        -- (timerType, timeRemaining, totalTime): older clients' countdown
+        if a1 == 3 or (Enum and Enum.StartTimerType and a1 == Enum.StartTimerType.PlayerCountdown) then
+            OnPullStart(a2)
+            ns.RefreshRaidBar()
+        end
+    elseif event == "CANCEL_PLAYER_COUNTDOWN" then
+        pullEnds = 0
+        ns.RefreshRaidBar()
+    elseif event == "PARTY_LOOT_METHOD_CHANGED" then
         ns.RefreshRaidBar()
     elseif event == "PLAYER_REGEN_ENABLED" then
         if pending then ns.UpdateRaidBar() end
@@ -382,126 +581,3 @@ ev:SetScript("OnEvent", function(_, event)
         ns.UpdateRaidBar()
     end
 end)
-
-------------------------------------------------------------------------
--- Double-click marking: double-click a unit in the world and a ring of
--- the 8 markers opens at the cursor. Pick one to mark that unit (pick
--- its current marker to take it off; the middle clears it).
---
--- Combat safe: it listens to GLOBAL_MOUSE_UP (an event, not a hook on a
--- protected frame), the ring is a plain frame, and SetRaidTarget isn't
--- blocked in combat. The first click of the double-click targets the
--- unit, so the ring marks "target".
-------------------------------------------------------------------------
-local ring
-local DOUBLE = 0.35 -- seconds between the two clicks
-local lastUp = 0
-
-local function CanMark()
-    if not IsInRaid() then return true end
-    return UnitIsGroupLeader("player") or UnitIsGroupAssistant("player")
-end
-
-local function OverWorld()
-    if GetMouseFoci then
-        local foci = GetMouseFoci()
-        local f = foci and foci[1]
-        return f == nil or f == WorldFrame
-    elseif GetMouseFocus then
-        local f = GetMouseFocus()
-        return f == nil or f == WorldFrame
-    end
-    return true
-end
-
-local function CurrentMark()
-    local ok, i = pcall(GetRaidTargetIndex, "target")
-    if not ok or ns.IsSecret(i) then return nil end
-    return i
-end
-
-local function CloseRing()
-    if ring then ring:Hide() end
-end
-
-local function CreateRing()
-    ring = CreateFrame("Frame", "BatonMarkRing", UIParent)
-    ring:SetSize(120, 120)
-    ring:SetFrameStrata("TOOLTIP")
-    ring:SetClampedToScreen(true)
-    ring:Hide()
-    ring.buttons = {}
-    local R = 40
-    for pos, i in ipairs(ICON_ORDER) do
-        local b = IconButton(ring, IconPath(i), 28)
-        -- Skull at the top, then clockwise: Cross, Moon, ...
-        local a = math.rad(90 - (pos - 1) * 45)
-        b:SetPoint("CENTER", ring, "CENTER", R * math.cos(a), R * math.sin(a))
-        b.tipTitle = TARGET_NAME[i]
-        b:SetScript("OnClick", function()
-            if UnitExists("target") and SetRaidTarget then
-                SetRaidTarget("target", CurrentMark() == i and 0 or i)
-            end
-            CloseRing()
-        end)
-        ring.buttons[i] = b
-    end
-    local clear = IconButton(ring, "Interface\\Buttons\\UI-GroupLoot-Pass-Up", 24)
-    clear:SetPoint("CENTER")
-    clear.tipTitle = "Remove marker"
-    clear:SetScript("OnClick", function()
-        if UnitExists("target") and SetRaidTarget then SetRaidTarget("target", 0) end
-        CloseRing()
-    end)
-    -- Close after a few seconds without the mouse on it
-    ring:SetScript("OnUpdate", function(self, dt)
-        if self:IsMouseOver(10, -10, -10, 10) then self.idle = 0 return end
-        self.idle = (self.idle or 0) + dt
-        if self.idle > 3 then CloseRing() end
-    end)
-    ring:SetScript("OnShow", function(self) self.idle = 0 end)
-end
-
-local function OpenRing()
-    if not ring then CreateRing() end
-    local cur = CurrentMark()
-    for i, b in ipairs(ring.buttons) do
-        local c = (cur == i) and Skin.C.accent or Skin.C.border
-        b:SetBackdropBorderColor(c[1], c[2], c[3], 1)
-    end
-    local x, y = GetCursorPosition()
-    local s = UIParent:GetEffectiveScale() or 1
-    ring:ClearAllPoints()
-    ring:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x / s, y / s)
-    ring:Show()
-    if ns.db.lootSounds ~= false and PlaySound and SOUNDKIT and SOUNDKIT.U_CHAT_SCROLL_BUTTON then
-        pcall(PlaySound, SOUNDKIT.U_CHAT_SCROLL_BUTTON)
-    end
-end
-
-local mouse = CreateFrame("Frame")
-pcall(mouse.RegisterEvent, mouse, "GLOBAL_MOUSE_DOWN")
-pcall(mouse.RegisterEvent, mouse, "GLOBAL_MOUSE_UP")
-mouse:SetScript("OnEvent", function(_, event, button)
-    if not ns.db or ns.db.dblMark == false then return end
-    if event == "GLOBAL_MOUSE_DOWN" then
-        -- A click anywhere off the ring closes it
-        if ring and ring:IsShown() and not ring:IsMouseOver() then CloseRing() end
-        return
-    end
-    if button ~= "LeftButton" then return end
-    if not OverWorld() or not UnitExists("mouseover") then lastUp = 0 return end
-    local now = GetTime()
-    if now - lastUp <= DOUBLE then
-        lastUp = 0
-        if CanMark() then OpenRing() end
-    else
-        lastUp = now
-    end
-end)
-
-function ns.ToggleDoubleClickMark()
-    ns.db.dblMark = ns.db.dblMark == false
-    print(ns.CHAT .. "double-click marking " .. (ns.db.dblMark ~= false and "on. Double-click an enemy or player to pick a marker." or "off."))
-    if ns.RefreshUI then ns.RefreshUI() end
-end

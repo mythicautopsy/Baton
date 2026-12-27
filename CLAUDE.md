@@ -107,13 +107,14 @@ Soft reserves (SR) and hard reserves (HR): later, user's call.
   skips protected frames in combat. Left column (50px) = drag handle with gold
   dots (right-click toggles db.raidBarLocked, separate from rollsLocked) and
   the row labels Target / Ground. Row 1: Ready 58, Pull 62, Loot = rest,
-  text "Group loot" / "Master · Epic|Rare|Green".
-  Double-click marking (same file): GLOBAL_MOUSE_DOWN/UP event frame, two
-  left-ups within 0.35s over WorldFrame (GetMouseFoci) with a mouseover unit
-  open `BatonMarkRing` (TOOLTIP strata, 8 icons r40 + middle clear) at the
-  cursor; marks "target" (first click targets the unit). Closes on pick, any
-  click off it, or 3s away. `db.dblMark ~= false`; CanMark = not raid or
-  lead/assist.
+  text "Group loot" / "Master · Epic|Rare|Green". Live state (UpdateLive, bar
+  OnUpdate 0.1s while active): READY_CHECK / _CONFIRM / _FINISHED +
+  GetReadyCheckStatus over raidN/partyN -> "12/20" with a green fill, then
+  "All ready" / "N not ready" for 10s (rc.showUntil), Pull gold edge 8s
+  (rc.pullHint). START_PLAYER_COUNTDOWN / CANCEL_PLAYER_COUNTDOWN /
+  START_TIMER type 3 -> OnPullStart; button shows "Pull 7" with a draining
+  fill, red at <=3s. Row 1 widths: Ready 68, Pull 58, Loot = rest.
+  Double-click marking was removed in 1.0.1 (it caused UI errors); don't add it back.
 - GroupRolls slim rows: SetSlim(r, rec.picked ~= nil and not rec.sample) from
   UpdateRow; SLIM_H 26, icon 20, pills hidden, name 170 wide, bar to the right;
   Layout sums per-row heights; LINGER_SLIM 5s.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.1
+
+- Raid bar: Ready shows the check live (who answered, then "All ready" or "3 not ready"; hover for names) and Pull counts down on the button with a draining bar, red for the last 3 seconds. Both also follow checks and pulls started by other leaders, and Pull gets a gold edge once everyone is ready.
+- Removed double-click marking: it caused UI errors. Mark targets with the Target row on the raid bar instead.
+- Group loot rows clear away faster: once a roll ends the row shrinks to a thin line, shows the winner and fades after 2 seconds (3 if you didn't pick). A roll with no result closes after 2 seconds instead of 5.
+- Loot rolls table: just the item and the winner in their class colour (a gold "You" and a soft gold row when you won). Hover the item for its tooltip, or the winner for just the rolls; shift-click links the item.
+
 ## 1.0.0
 
 First release. Loot rolls and raid leading for WoW Forever, split out of Cohort (developed as Paymaster, Ingot and Drumroll).
