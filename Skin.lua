@@ -279,6 +279,16 @@ end
 -- saveKey: the ns.db key that holds the frame's pinned position, if any.
 Skin.lootFrames = {}
 function Skin.LootLayer(f, saveKey)
+    -- Loot frames are time-critical: Escape (closing a whisper, the map,
+    -- another addon's window) must never hide them. Only their own close
+    -- buttons do. Skin.Window put named windows on the Escape list, so take
+    -- them off it again.
+    local name = f.GetName and f:GetName()
+    if name and UISpecialFrames then
+        for i = #UISpecialFrames, 1, -1 do
+            if UISpecialFrames[i] == name then table.remove(UISpecialFrames, i) end
+        end
+    end
     f:SetFrameStrata("FULLSCREEN")
     if f.SetToplevel then f:SetToplevel(true) end
     f:HookScript("OnShow", function(self) if self.Raise then self:Raise() end end)

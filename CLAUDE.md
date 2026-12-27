@@ -118,6 +118,9 @@ Soft reserves (SR) and hard reserves (HR): later, user's call.
 - GroupRolls slim rows: SetSlim(r, rec.picked ~= nil and not rec.sample) from
   UpdateRow; SLIM_H 26, icon 20, pills hidden, name 170 wide, bar to the right;
   Layout sums per-row heights; LINGER_SLIM 5s.
+- Skin.LootLayer takes the frame off UISpecialFrames: loot frames must never
+  close on Escape (it closed them together with other addons' windows, e.g.
+  Teamsy's whisper window). Only the main BatonFrame/export close on Escape.
 - `LootCard.lua`: `BatonLootCard` (DIALOG, Esc closes): title, date, quality
   summary, boss headings (gold, kill time), rows = ItemIcon 26 + item name in
   quality colour + class-coloured winner · how · +1. Columns 270 wide, flow at

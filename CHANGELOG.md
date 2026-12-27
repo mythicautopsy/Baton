@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.2
+
+- Fixed: pressing Escape (for example to close a whisper window or the map) also closed Baton's roll-off window, master loot panel, award and give boxes and the player picker, with no way to get them back. Loot frames now only close with their own close button. If you close the roll-off window by mistake, `/baton roll` brings it back while the roll-off is running.
+
 ## 1.0.1
 
 - Raid bar: Ready shows the check live (who answered, then "All ready" or "3 not ready"; hover for names) and Pull counts down on the button with a draining bar, red for the last 3 seconds. Both also follow checks and pulls started by other leaders, and Pull gets a gold edge once everyone is ready.
