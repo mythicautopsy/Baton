@@ -63,6 +63,19 @@ Soft reserves (SR) and hard reserves (HR): later, user's call.
   (TieWith). Award button → `ns.ConfirmAward()` → skinned
   `BatonAwardConfirm` (item, winner, tier/roll, warnings: not top roll, tie,
   rolls still open) → `ns.AwardRoll(target)`. Like Gargul's award dialog.
+  Since 1.0.2 the master loot UI is ONE window `BatonMLFrame` (640x372,
+  `db.mlPos`, default TOP 0,-140; not chained beside LootFrame): drops list on
+  the left (ROWS 8, click = sel), right pane for `sel` with Roll/Give/DE chips
+  and one of: roll pane (live rolls via ns.SortedRollOff/RollTieWith/
+  RollSameTier, own Roll MS/OS via RandomRoll, Award with Counts as +1 and a
+  second-click "Award anyway" when not top/tied, DE, Stop rolls → ns.CloseRoll),
+  give pane (search + 2x6 class-sorted grid, then Main spec/Off spec or Give
+  below epic → Hand), DE pane (confirm → Hand). No BatonGiveConfirm any more;
+  BatonPlayerPicker only for choosing the disenchanter (placed over the ML
+  window). ns.ShowRollWindow defers to ns.MLPanelTakesRoll() while the window is
+  shown; on LOOT_CLOSED a running roll moves to the small BatonRollFrame (which
+  also has Roll MS/OS). row.buttons.{Roll,Give,DE}._scripts.OnClick kept as
+  shims for tests. Older notes below describe the pre-1.0.2 panel.
   `MasterLoot.lua`: panel `BatonMLFrame` beside LootFrame on LOOT_OPENED when
   `ns.IsMasterLooter()` (GetLootMethod or C_PartyInfo.GetLootMethod, 2 =
   master; raidID is me). Items: GetLootSlotLink/Info ≥ GetLootThreshold.

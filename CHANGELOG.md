@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.3
+
+- New master loot window: one window near the top middle of the screen (it remembers where you drag it) with the drops on the left and the picked drop's Roll, Give and DE on the right. Live rolls, Award (with Counts as +1) and the player picker are all inside it, so nothing piles up at the edge of the screen or on top of the buttons.
+- As master looter you can roll on your own roll-offs: Roll MS / Roll OS buttons in the master loot window and in the roll-off window.
+
 ## 1.0.2
 
 - Fixed: pressing Escape (for example to close a whisper window or the map) also closed Baton's roll-off window, master loot panel, award and give boxes and the player picker, with no way to get them back. Loot frames now only close with their own close button. If you close the roll-off window by mistake, `/baton roll` brings it back while the roll-off is running.

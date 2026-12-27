@@ -134,7 +134,10 @@ end
 
 function ns.CurrentRoll() return current end
 
-local function Close(announce)
+-- Close the rolls (Stop rolls); defined below, exported for the master loot window
+local Close
+
+Close = function(announce)
     if not current or current.closed then return end
     current.closed = true
     if ticker then ticker:Cancel() ticker = nil end
@@ -144,6 +147,7 @@ local function Close(announce)
     end
     if ns.RefreshRollWindow then ns.RefreshRollWindow() end
 end
+ns.CloseRoll = function(announce) Close(announce) end
 
 -- The roll-off you're running right now, if any (the raider popup skips it)
 function ns.MyOpenRollLink()
@@ -217,7 +221,8 @@ function ns.RecordAward(roll, winner)
     local entry
     for i = #raid.loot, 1, -1 do
         local l = raid.loot[i]
-        if l.itemID == roll.itemID and not l.awarded and not l.allPassed and now - (l.time or now) <= 1800 then
+        if l.itemID == roll.itemID and not l.allPassed and now - (l.time or now) <= 1800
+            and (not l.awarded or (l.autoDE and SameName(l.player, winner.player))) then
             entry = l
             break
         end
@@ -461,6 +466,8 @@ local function TieWith(list)
     return #tied > 0 and tied or nil
 end
 
+ns.RollSameTier, ns.RollTieWith, ns.RollTierText = SameTier, TieWith, TierText
+
 ------------------------------------------------------------------------
 -- Award confirmation (like Gargul's): item, winner, how they won, ties
 ------------------------------------------------------------------------
@@ -530,9 +537,13 @@ function ns.ConfirmAward()
     if target then ShowConfirm(target, list) end
 end
 
-function ns.HideRollWindow() if win then win:Hide() end end
+function ns.HideRollWindow()
+    if win then win:Hide() end
+    if ns.RefreshMLPanel then ns.RefreshMLPanel() end
+end
 
 function ns.RefreshRollWindow()
+    if ns.RefreshMLPanel then ns.RefreshMLPanel() end
     if not win or not win:IsShown() then return end
     local r = current
     if not r then win:Hide() return end
@@ -589,6 +600,9 @@ function ns.RefreshRollWindow()
             (list[1].kind == "MS" and (list[1].plus == 0 and "MS beats MS +1 and OS" or "lower +1 goes first") or "") .. "|r")
     end
     win.stop:SetText(r.closed and "Cancel" or "Stop rolls")
+    local mine = r.rolls[ns.NameKey(UnitName("player") or "")]
+    win.myMS:SetShown(not r.closed and not mine)
+    win.myOS:SetShown(not r.closed and not mine)
 end
 
 local function CreateRollWindow()
@@ -615,9 +629,16 @@ local function CreateRollWindow()
     win.icon:SetPoint("LEFT")
     win.item = Skin.Text(itemBtn, Skin.FontLarge)
     win.item:SetPoint("LEFT", win.icon, "RIGHT", 10, 0)
-    win.item:SetPoint("RIGHT", itemBtn, "RIGHT", 0, 0)
+    win.item:SetPoint("RIGHT", itemBtn, "RIGHT", -122, 0)
     win.item:SetJustifyH("LEFT")
     win.item:SetWordWrap(false)
+    -- Your own roll (the raider popup skips roll-offs you run)
+    win.myOS = Skin.Button(win, "Roll OS", 56, 22, "ghost")
+    win.myOS:SetPoint("TOPRIGHT", -18, -51)
+    win.myOS:SetScript("OnClick", function() if RandomRoll then RandomRoll(1, 99) end end)
+    win.myMS = Skin.Button(win, "Roll MS", 58, 22)
+    win.myMS:SetPoint("RIGHT", win.myOS, "LEFT", -4, 0)
+    win.myMS:SetScript("OnClick", function() if RandomRoll then RandomRoll(1, 100) end end)
 
     -- Countdown bar, like the raider popup
     local track = CreateFrame("Frame", nil, win, "BackdropTemplate")
@@ -714,6 +735,11 @@ end
 
 function ns.ShowRollWindow()
     if not current then return end
+    -- The master loot window is open: the roll-off lives in it
+    if ns.MLPanelTakesRoll and ns.MLPanelTakesRoll() then
+        if win then win:Hide() end
+        return
+    end
     if not win then CreateRollWindow() end
     -- Rolling from a loot window: line up beside it and the master loot panel
     if Skin.PlaceBeside(win, "BatonRollFrame") then

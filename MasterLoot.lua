@@ -12,7 +12,7 @@
 local _, ns = ...
 local Skin = ns.Skin
 
-local panel, picker, giveBox
+local panel, picker
 local pendingGive = {} -- awarded items waiting to be handed over: { itemID, link, name, time }
 local testML -- test mode: { items = {...}, cands = {...} } stands in for a real corpse
 
@@ -180,7 +180,7 @@ function ns.MarkDisenchantGive(raid, entry)
     if ns.IsSecret(method) or method ~= "master" then return false end
     local threshold = GetLootThreshold and ns.SafeCall(GetLootThreshold)
     if type(threshold) == "number" and not ns.IsSecret(threshold) and (entry.quality or 0) < threshold then return false end
-    entry.rollType, entry.awarded = "DE", true
+    entry.rollType, entry.awarded, entry.autoDE = "DE", true, true
     entry.winRoll = { choice = "disenchanted" }
     return true
 end
@@ -322,7 +322,14 @@ local function ShowPicker(title, people, onPick, item)
     picker.people = people
     picker.search:SetText("")
     LayoutPicker()
-    if not Skin.PlaceBeside(picker, "BatonPlayerPicker") then picker:SetPoint("CENTER") end
+    -- Over the master loot window when it's open, else beside the loot window
+    local ml = _G.BatonMLFrame
+    if ml and ml:IsShown() then
+        picker:ClearAllPoints()
+        picker:SetPoint("TOP", ml, "TOP", 0, -40)
+    elseif not Skin.PlaceBeside(picker, "BatonPlayerPicker") then
+        picker:SetPoint("CENTER")
+    end
     picker:Show()
 end
 
@@ -370,44 +377,6 @@ if Menu and Menu.ModifyMenu then
 end
 ns._AddDisenchanterToMenu = AddDisenchanterToMenu -- for tests
 
-------------------------------------------------------------------------
--- Give / DE confirmation
-------------------------------------------------------------------------
-local function ShowGiveBox(item, name, class, buttons, note)
-    if not giveBox then
-        giveBox = Skin.LootLayer(Skin.Window("BatonGiveConfirm", 360, 172, "Give item"))
-        giveBox:SetFrameStrata("FULLSCREEN_DIALOG")
-        giveBox.item = Skin.Text(giveBox, Skin.FontLarge)
-        giveBox.item:SetPoint("TOPLEFT", 18, -48)
-        giveBox.item:SetPoint("RIGHT", giveBox, "RIGHT", -18, 0)
-        giveBox.item:SetJustifyH("LEFT")
-        giveBox.who = Skin.Text(giveBox, Skin.FontTitle)
-        giveBox.who:SetPoint("TOPLEFT", giveBox.item, "BOTTOMLEFT", 0, -12)
-        giveBox.note = Skin.Text(giveBox, Skin.FontSmall)
-        giveBox.note:SetPoint("TOPLEFT", giveBox.who, "BOTTOMLEFT", 0, -6)
-        giveBox.btns = {}
-        for i = 1, 3 do
-            local b = Skin.Button(giveBox, "", 100, 30, i == 1 and "primary" or (i == 3 and "ghost" or "default"))
-            b:SetPoint("BOTTOMLEFT", 18 + (i - 1) * 110, 16)
-            b:SetScript("OnClick", function(self) giveBox:Hide() if self.fn then self.fn() end end)
-            giveBox.btns[i] = b
-        end
-    end
-    giveBox.item:SetText(item.link)
-    giveBox.who:SetText("to " .. ns.ColorName(name, class) .. "?")
-    giveBox.note:SetText(note and (Skin.MUTED .. note .. "|r") or "")
-    for i, b in ipairs(giveBox.btns) do
-        local spec = buttons[i]
-        if spec then b:SetText(spec.text) b.fn = spec.fn b:Show() else b:Hide() end
-    end
-    -- Beside the master loot panel (or the roll window, if one is open)
-    if not Skin.PlaceBeside(giveBox, "BatonPlayerPicker") then
-        giveBox:ClearAllPoints()
-        giveBox:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
-    end
-    giveBox:Show()
-end
-
 local function Announce(msg, quiet)
     if testML then print(ns.CHAT .. "|cff9499a8[test]|r " .. msg) return end
     local lead = UnitIsGroupLeader("player") or UnitIsGroupAssistant("player")
@@ -431,42 +400,237 @@ local function Hand(item, name, kind)
     if ns.RefreshUI then ns.RefreshUI() end
 end
 
+------------------------------------------------------------------------
+-- The master loot window: one place for everything.
+--
+--   Left   the drops (click one to pick it)
+--   Right  the picked drop: Roll / Give / DE, then whichever is going on:
+--          the live roll-off (with your own MS / OS buttons and Award),
+--          a player grid to give it to someone, or a DE confirm.
+-- Nothing opens on top of it. It sits near the top middle of the screen
+-- and remembers where you drag it.
+------------------------------------------------------------------------
+local ROWS = 8
+local W, LEFT_W, H = 640, 236, 372
+local PANE_X = LEFT_W + 14
+local PANE_W = W - PANE_X - 14
+local ROLL_ROWS = 6
+local GRID_COLS, GRID_W, GRID_H = 2, 176, 20
+local GRID_MAX = 12 -- 6 rows of 2; search finds the rest
+
+local sel      -- the picked drop: { slot, link, itemID, icon, quality }
+local mode     -- nil | "roll" | "give" | "de"
+local givePick -- { name, class } chosen in the player grid
+local awardArmed -- Award clicked once with a warning showing
+
+-- "Saber Shade-Realm" -> "Saber Shade" for showing (FirstName is a lookup key)
+local function Show(n) return ((n or "?"):gsub("%-.*$", "")) end
+
+local function SameItem(a, b)
+    return a and b and a.itemID == b.itemID
+end
+
+local function RollFor(item)
+    local r = ns.CurrentRoll and ns.CurrentRoll()
+    if r and item and r.itemID == item.itemID then return r end
+end
+
+local function SetMode(m)
+    mode, givePick, awardArmed = m, nil, false
+    if panel and panel.search then panel.search:SetText("") panel.search:ClearFocus() end
+    ns.RefreshMLPanel()
+end
+
 local function Give(item)
-    local people = Candidates(item.slot)
-    if #people == 0 then print(ns.CHAT .. "nobody can receive " .. item.link .. " right now.") return end
-    ShowPicker("Give to", people, function(p)
-        -- Below epic: send straight away, no MS/OS (never counts for +1)
-        if (item.quality or 4) < 4 then
-            Hand(item, p.name, nil)
-            return
-        end
-        local plus = ns.PlusOne and ns.PlusOne(p.name) or 0
-        ShowGiveBox(item, p.name, p.class, {
-            { text = "Main spec", fn = function() Hand(item, p.name, "MS") end },
-            { text = "Off spec", fn = function() Hand(item, p.name, "OS") end },
-            { text = "Cancel" },
-        }, "Main spec counts toward +1." .. (plus > 0 and (" " .. p.name .. " is +" .. plus .. " tonight.") or ""))
-    end, item)
+    if #Candidates(item.slot) == 0 then print(ns.CHAT .. "nobody can receive " .. item.link .. " right now.") return end
+    sel = item
+    SetMode("give")
 end
 
 local function Disenchant(item)
-    local de = ns.Disenchanter()
-    if not de then
-        print(ns.CHAT .. "pick your disenchanter first.")
-        ns.PickDisenchanter(function() Disenchant(item) end)
-        return
+    sel = item
+    if not ns.Disenchanter() then
+        print(ns.CHAT .. "pick your disenchanter first: click Change at the top, or right-click a player.")
     end
-    local _, class = UnitClass(de)
-    ShowGiveBox(item, de, class, {
-        { text = "Disenchant", fn = function() Hand(item, de, "DE") end },
-        { text = "Cancel" },
-    }, "Sends it to your disenchanter. Doesn't count for +1.")
+    SetMode("de")
+end
+
+-- A roll-off is starting or running: show it in this window if it's open
+function ns.MLPanelTakesRoll()
+    if not panel or not panel:IsShown() then return false end
+    local r = ns.CurrentRoll and ns.CurrentRoll()
+    if not r then return false end
+    for _, it in ipairs(LootItems()) do
+        if it.itemID == r.itemID then sel = it break end
+    end
+    if not sel or sel.itemID ~= r.itemID then
+        sel = { link = r.link, itemID = r.itemID, quality = ns.ItemQualityFromLink and ns.ItemQualityFromLink(r.link, r.itemID) }
+    end
+    mode, givePick, awardArmed = "roll", nil, false
+    ns.RefreshMLPanel()
+    return true
+end
+
+local function SortPeople(people)
+    table.sort(people, function(a, b)
+        local ca, cb = CLASS_ORDER[a.class or ""] or 99, CLASS_ORDER[b.class or ""] or 99
+        if ca ~= cb then return ca < cb end
+        return (a.name or "") < (b.name or "")
+    end)
+    return people
 end
 
 ------------------------------------------------------------------------
--- Panel
+-- Refresh
 ------------------------------------------------------------------------
-local ROWS = 8
+local function RefreshList(items)
+    for i = 1, ROWS do
+        local row, it = panel.rows[i], items[i]
+        row.item = it
+        if it then
+            row.icon:SetItem(it.itemID, it.quality, it.icon)
+            row.name:SetText(it.link)
+            local r = RollFor(it)
+            row.state:SetText(r and (r.closed and (Skin.MUTED .. "Closed|r") or (Skin.ACCENT .. "Rolling|r")) or "")
+            row.sel:SetShown(SameItem(sel, it))
+            row:Show()
+        else
+            row:Hide()
+        end
+    end
+    panel.empty:SetShown(#items == 0)
+end
+
+local function RefreshRoll(r)
+    local P = panel.roll
+    local left = math.max(0, math.ceil(r.ends - GetTime()))
+    P.timer:SetText(r.closed and (Skin.MUTED .. "Rolls closed|r") or (Skin.ACCENT .. "Rolling · " .. left .. "s|r"))
+    P.bar:SetMinMaxValues(0, r.seconds or 20)
+    P.bar:SetValue(r.closed and 0 or math.max(0, r.ends - GetTime()))
+    local list = ns.SortedRollOff(r)
+    if r.selected and not r.rolls[ns.NameKey(r.selected.player)] then r.selected = nil end
+    local tiedTop = ns.RollTieWith(list)
+    local tiedSet = {}
+    if tiedTop then
+        tiedSet[list[1].player] = true
+        for _, n in ipairs(tiedTop) do tiedSet[n] = true end
+    end
+    for i = 1, ROLL_ROWS do
+        local row, e = P.rows[i], list[i]
+        row.entry = e
+        if e then
+            local _, class = UnitClass(e.player)
+            Skin.ClassIcon(row.class, class)
+            row.name:SetText(ns.ColorName(Show(e.player), class))
+            row.kind:SetText(e.kind == "MS" and (Skin.GOOD .. "MS|r") or (Skin.INFO .. "OS|r"))
+            if e.kind == "MS" and e.plus > 0 then row.plus:SetLabel("+" .. e.plus) row.plus:Show() else row.plus:Hide() end
+            local tiedHere = tiedSet[e.player] or false
+            row.tie:SetShown(tiedHere)
+            local leading = e == list[1] and not tiedHere
+            row.leadTint:SetShown(leading)
+            row.roll:SetText((leading and Skin.ACCENT or "") .. tostring(e.roll) .. (leading and "|r" or ""))
+            row:SetAlpha(ns.RollSameTier(e, list[1]) and 1 or 0.4)
+            row.selTex:SetShown(r.selected ~= nil and e == r.selected)
+            row:Show()
+        else
+            row:Hide()
+        end
+    end
+    P.waiting:SetShown(#list == 0)
+    P.more:SetText(#list > ROLL_ROWS and (Skin.MUTED .. "+" .. (#list - ROLL_ROWS) .. " more|r") or "")
+    -- Your own roll
+    local mine = r.rolls[ns.NameKey(UnitName("player") or "")]
+    P.myMS:SetShown(not r.closed and not mine)
+    P.myOS:SetShown(not r.closed and not mine)
+    P.myLabel:SetText(mine and (Skin.MUTED .. "You rolled " .. (mine.kind == "MS" and Skin.GOOD or Skin.INFO) .. mine.kind .. " " .. mine.roll .. "|r")
+        or (r.closed and "" or (Skin.MUTED .. "Your roll|r")))
+    -- Award line, with warnings shown here instead of a pop-up
+    local target = r.selected or list[1]
+    P.award:SetShown(target ~= nil)
+    P.plusRow:SetShown(target ~= nil)
+    if target then
+        if P.plusFor ~= target then P.plusFor = target P.plusOn = target.kind == "MS" end
+        P.plus:SetChecked(P.plusOn)
+        local _, class = UnitClass(target.player)
+        P.awardTo:SetText("to " .. ns.ColorName(Show(target.player), class))
+    else
+        P.awardTo:SetText("")
+    end
+    local warn
+    local best = list[1]
+    if target and best and target ~= best then
+        warn = "Not the top roll: " .. Show(best.player) .. " has " .. ns.RollTierText(best) .. " " .. best.roll .. "."
+    elseif target and ns.RollTieWith(list) and target == best then
+        warn = "Tie with " .. table.concat(ns.RollTieWith(list), ", ") .. ". Have them /roll again, or award anyway."
+    elseif target and not r.closed then
+        warn = nil
+    end
+    P.warn:SetText(warn and (Skin.WARN .. warn .. "|r") or (r.closed and "" or (Skin.MUTED .. "MS > OS, lowest +1 first, then highest roll|r")))
+    P.award:SetText((awardArmed and warn) and "Award anyway" or "Award")
+    P.stop:SetText(r.closed and "Cancel" or "Stop rolls")
+end
+
+local function LayoutGrid()
+    local G = panel.give
+    local q = (panel.search:GetText() or ""):lower()
+    local shown = {}
+    for _, p in ipairs(G.people or {}) do
+        if q == "" or (p.name or ""):lower():find(q, 1, true) then shown[#shown + 1] = p end
+    end
+    G.shown = shown
+    for i, b in ipairs(G.buttons) do
+        local p = shown[i]
+        b.person = p
+        if p then
+            local col, row = (i - 1) % GRID_COLS, math.floor((i - 1) / GRID_COLS)
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", G, "TOPLEFT", col * (GRID_W + 6), -34 - row * (GRID_H + 2))
+            Skin.ClassIcon(b.class, p.class)
+            b.text:SetText(ns.ColorName(Show(p.name), p.class))
+            local plus = ns.PlusOne and ns.PlusOne(p.name) or 0
+            if plus > 0 then b.plus:SetLabel("+" .. plus) b.plus:Show() else b.plus:Hide() end
+            local picked = givePick and SameName(givePick.name, p.name)
+            b:SetBackdropBorderColor((picked and Skin.C.accent or Skin.C.border)[1], (picked and Skin.C.accent or Skin.C.border)[2], (picked and Skin.C.accent or Skin.C.border)[3], 1)
+            b:Show()
+        else
+            b:Hide()
+        end
+    end
+    G.none:SetShown(#shown == 0)
+    G.more:SetText(#shown > GRID_MAX and (Skin.MUTED .. "+" .. (#shown - GRID_MAX) .. " more, type to search|r") or "")
+end
+
+local function RefreshGive()
+    local G = panel.give
+    G.people = SortPeople(Candidates(sel.slot))
+    LayoutGrid()
+    local epic = (sel.quality or 4) >= 4
+    if givePick then
+        local plus = ns.PlusOne and ns.PlusOne(givePick.name) or 0
+        G.confirm:SetText("Give to " .. ns.ColorName(Show(givePick.name), givePick.class)
+            .. (epic and (Skin.MUTED .. "  · main spec counts for +1" .. (plus > 0 and (", they're +" .. plus) or "") .. "|r") or ""))
+        G.ms:SetText(epic and "Main spec" or "Give")
+        G.ms:Show()
+        G.os:SetShown(epic)
+    else
+        G.confirm:SetText(Skin.MUTED .. "Pick who gets it. Type to search; Enter picks the first.|r")
+        G.ms:Hide()
+        G.os:Hide()
+    end
+end
+
+local function RefreshDE()
+    local D = panel.deBox
+    local de = ns.Disenchanter()
+    if de then
+        local _, class = UnitClass(de)
+        D.text:SetText("Send it to " .. ns.ColorName(de, class) .. " to disenchant?\n" .. Skin.MUTED .. "Recorded as disenchanted. Never counts for +1.|r")
+        D.go:Show()
+    else
+        D.text:SetText(Skin.WARN .. "No disenchanter set.|r\n" .. Skin.MUTED .. "Click Change at the top, or right-click a player and choose Set as disenchanter.|r")
+        D.go:Hide()
+    end
+end
 
 function ns.RefreshMLPanel()
     if not panel or not panel:IsShown() then return end
@@ -478,18 +642,21 @@ function ns.RefreshMLPanel()
         panel.de:SetText(Skin.MUTED .. "Disenchanter|r  " .. Skin.WARN .. "not set|r")
     end
     local items = LootItems()
-    for i = 1, ROWS do
-        local row, it = panel.rows[i], items[i]
-        row.item = it
-        if it then
-            row.icon:SetTexture(it.icon or 134400)
-            row.name:SetText(it.link)
-            row:Show()
-        else
-            row:Hide()
-        end
+    -- Keep the picked drop if it's still there; else pick the roll's, else the first
+    local found
+    for _, it in ipairs(items) do if SameItem(sel, it) then found = it break end end
+    local r = ns.CurrentRoll and ns.CurrentRoll()
+    if not found and r then
+        for _, it in ipairs(items) do if it.itemID == r.itemID then found = it mode = "roll" break end end
     end
-    panel.empty:SetShown(#items == 0)
+    if not found and not (sel and RollFor(sel)) then
+        found = items[1]
+        if not SameItem(found, sel) then mode, givePick = nil, nil end
+    end
+    if found then sel = found end
+    RefreshList(items)
+
+    -- Waiting to be handed over
     local waiting = not testML and #pendingGive > 0
     if waiting then
         local g = pendingGive[1]
@@ -498,85 +665,417 @@ function ns.RefreshMLPanel()
     end
     panel.wait:SetShown(waiting)
     panel.giveNow:SetShown(waiting)
-    panel:SetHeight(96 + math.max(1, math.min(#items, ROWS)) * 36 + (waiting and 36 or 0))
+
+    -- Right pane
+    local P = panel
+    P.paneEmpty:SetShown(sel == nil)
+    P.head:SetShown(sel ~= nil)
+    P.actions:SetShown(sel ~= nil)
+    local rr = sel and RollFor(sel)
+    if sel and rr then mode = "roll" end
+    if sel and mode == "roll" and not rr then mode = nil end
+    P.roll:SetShown(sel ~= nil and mode == "roll")
+    P.give:SetShown(sel ~= nil and mode == "give")
+    P.deBox:SetShown(sel ~= nil and mode == "de")
+    P.hint:SetShown(sel ~= nil and mode == nil)
+    if not sel then return end
+    P.headIcon:SetItem(sel.itemID, sel.quality, sel.icon)
+    P.headText:SetText(sel.link)
+    for k, b in pairs(P.actionBtns) do
+        b:SetSelected(mode == (k == "Roll" and "roll" or (k == "Give" and "give" or "de")))
+    end
+    local other = r and not RollFor(sel) and not r.closed
+    P.hint:SetText(other and (Skin.WARN .. "A roll-off for " .. r.link .. " is still open.|r\n" .. Skin.MUTED .. "Pick it on the left to award it first.|r")
+        or (Skin.MUTED .. "Roll starts a roll-off in raid warning; Baton hands the item to the winner.\nGive hands it to someone you pick. DE sends it to your disenchanter.|r"))
+    if mode == "roll" and rr then RefreshRoll(rr)
+    elseif mode == "give" then RefreshGive()
+    elseif mode == "de" then RefreshDE() end
+end
+
+------------------------------------------------------------------------
+-- Build
+------------------------------------------------------------------------
+local function Pane(parent, top, height)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetPoint("TOPLEFT", parent, "TOPLEFT", PANE_X, top)
+    f:SetSize(PANE_W, height)
+    return f
+end
+
+local function BuildRoll()
+    local P = Pane(panel, -134, 226)
+    panel.roll = P
+    P.timer = Skin.Text(P, Skin.FontSmall)
+    P.timer:SetPoint("TOPLEFT", 0, 0)
+    local track = CreateFrame("Frame", nil, P, "BackdropTemplate")
+    track:SetPoint("TOPLEFT", 0, -16)
+    track:SetPoint("RIGHT", P, "RIGHT", 0, 0)
+    track:SetHeight(4)
+    Skin.Backdrop(track, { 0.047, 0.051, 0.067, 1 }, Skin.C.border)
+    P.bar = CreateFrame("StatusBar", nil, track)
+    P.bar:SetPoint("TOPLEFT", 1, -1)
+    P.bar:SetPoint("BOTTOMRIGHT", -1, 1)
+    P.bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
+    P.bar:SetStatusBarColor(Skin.C.accent[1], Skin.C.accent[2], Skin.C.accent[3], 1)
+    P.rows = {}
+    for i = 1, ROLL_ROWS do
+        local row = CreateFrame("Button", nil, P)
+        row:SetPoint("TOPLEFT", 0, -26 - (i - 1) * 20)
+        row:SetPoint("RIGHT", P, "RIGHT", 0, 0)
+        row:SetHeight(19)
+        row.leadTint = row:CreateTexture(nil, "BACKGROUND")
+        row.leadTint:SetAllPoints()
+        row.leadTint:SetColorTexture(Skin.C.accent[1], Skin.C.accent[2], Skin.C.accent[3], 0.12)
+        row.selTex = Skin.Selection(row)
+        row.class = row:CreateTexture(nil, "ARTWORK")
+        row.class:SetSize(14, 14)
+        row.class:SetPoint("LEFT", 4, 0)
+        row.name = Skin.Text(row, Skin.FontSmall)
+        row.name:SetPoint("LEFT", row.class, "RIGHT", 6, 0)
+        row.tie = Skin.Tag(row, "TIE", { 0.94, 0.39, 0.43 })
+        row.tie:SetLabel("TIE")
+        row.tie:SetPoint("LEFT", row.name, "RIGHT", 6, 0)
+        row.roll = Skin.Text(row)
+        row.roll:SetPoint("RIGHT", -6, 0)
+        row.kind = Skin.Text(row, Skin.FontSmall)
+        row.kind:SetPoint("RIGHT", -40, 0)
+        row.plus = Skin.Tag(row, "+1", { 0.94, 0.75, 0.38 })
+        row.plus:SetPoint("RIGHT", row.kind, "LEFT", -6, 0)
+        row:SetScript("OnClick", function(self)
+            local r = ns.CurrentRoll and ns.CurrentRoll()
+            if r and self.entry then
+                r.selected = (r.selected == self.entry) and nil or self.entry
+                awardArmed = false
+                ns.RefreshMLPanel()
+            end
+        end)
+        P.rows[i] = row
+    end
+    P.waiting = Skin.Text(P, Skin.FontSmall)
+    P.waiting:SetPoint("TOPLEFT", 4, -32)
+    P.waiting:SetText(Skin.DIM .. "Waiting for /roll…|r")
+    P.more = Skin.Text(P, Skin.FontSmall)
+    P.more:SetPoint("TOPLEFT", 4, -28 - ROLL_ROWS * 20)
+    -- Your own roll (the raider popup skips roll-offs you run)
+    P.myLabel = Skin.Text(P, Skin.FontSmall)
+    P.myLabel:SetPoint("TOPRIGHT", P, "TOPRIGHT", -118, 0)
+    P.myMS = Skin.Button(P, "Roll MS", 56, 18)
+    P.myMS:SetPoint("TOPRIGHT", P, "TOPRIGHT", -58, 2)
+    P.myMS:SetScript("OnClick", function() if RandomRoll then RandomRoll(1, 100) end end)
+    P.myOS = Skin.Button(P, "Roll OS", 54, 18, "ghost")
+    P.myOS:SetPoint("TOPRIGHT", P, "TOPRIGHT", 0, 2)
+    P.myOS:SetScript("OnClick", function() if RandomRoll then RandomRoll(1, 99) end end)
+    -- Warning / rule line, award line
+    P.warn = Skin.Text(P, Skin.FontSmall)
+    P.warn:SetPoint("BOTTOMLEFT", 0, 34)
+    P.warn:SetPoint("RIGHT", P, "RIGHT", 0, 0)
+    P.warn:SetJustifyH("LEFT")
+    P.warn:SetWordWrap(false)
+    P.award = Skin.Button(P, "Award", 110, 26, "primary")
+    P.award:SetPoint("BOTTOMLEFT", 0, 0)
+    P.award:SetScript("OnClick", function()
+        local r = ns.CurrentRoll and ns.CurrentRoll()
+        if not r then return end
+        local list = ns.SortedRollOff(r)
+        local target = r.selected or list[1]
+        if not target then return end
+        local warn = (target ~= list[1]) or (target == list[1] and ns.RollTieWith(list))
+        if warn and not awardArmed then
+            awardArmed = true
+            ns.RefreshMLPanel()
+            return
+        end
+        awardArmed = false
+        mode = nil
+        ns.AwardRoll(target, P.plusOn)
+        ns.RefreshMLPanel()
+    end)
+    Skin.Tooltip(P.award, "Award", "Announces the winner in raid, hands them the item and records it. Click a name to pick someone other than the top roll.")
+    P.awardTo = Skin.Text(P, Skin.FontSmall)
+    P.awardTo:SetPoint("BOTTOMLEFT", P.award, "TOPLEFT", 0, 4)
+    P.awardTo:Hide()
+    P.plusRow = CreateFrame("Frame", nil, P)
+    P.plusRow:SetPoint("LEFT", P.award, "RIGHT", 8, 0)
+    P.plusRow:SetSize(112, 26)
+    P.plus = Skin.Toggle(P.plusRow, function(on) P.plusOn = on end)
+    P.plus:SetPoint("LEFT", 0, 0)
+    local pl = Skin.Text(P.plusRow, Skin.FontSmall)
+    pl:SetPoint("LEFT", P.plus, "RIGHT", 6, 0)
+    pl:SetText("Counts as +1")
+    P.de = Skin.Button(P, "DE", 40, 26, "ghost")
+    P.de:SetPoint("BOTTOMRIGHT", P, "BOTTOMRIGHT", -84, 0)
+    P.de:SetScript("OnClick", function() mode = nil ns.DisenchantRoll() ns.RefreshMLPanel() end)
+    Skin.Tooltip(P.de, "Disenchant", "Nobody needs it: send it to your disenchanter.")
+    P.stop = Skin.Button(P, "Stop rolls", 80, 26)
+    P.stop:SetPoint("BOTTOMRIGHT", 0, 0)
+    P.stop:SetScript("OnClick", function()
+        local r = ns.CurrentRoll and ns.CurrentRoll()
+        if r and not r.closed then ns.CloseRoll(true) else mode = nil ns.CancelRoll() end
+        ns.RefreshMLPanel()
+    end)
+    -- Award line: "Award  to Molly  [x] Counts as +1"
+    P.awardTo:ClearAllPoints()
+    P.awardTo:SetPoint("BOTTOMLEFT", P.award, "TOPLEFT", 0, 4)
+    P.awardTo:Show()
+    P.warn:ClearAllPoints()
+    P.warn:SetPoint("BOTTOMLEFT", P.awardTo, "TOPLEFT", 0, 4)
+    P.warn:SetPoint("RIGHT", P, "RIGHT", 0, 0)
+end
+
+local function BuildGive()
+    local G = Pane(panel, -134, 226)
+    panel.give = G
+    local sb = CreateFrame("EditBox", nil, G, "BackdropTemplate")
+    sb:SetPoint("TOPLEFT", 0, 0)
+    sb:SetPoint("RIGHT", G, "RIGHT", 0, 0)
+    sb:SetHeight(24)
+    sb:SetAutoFocus(false)
+    sb:SetFontObject(Skin.FontNormal or Skin.FontSmall)
+    sb:SetTextInsets(8, 8, 0, 0)
+    Skin.Backdrop(sb, Skin.C.surface2, Skin.C.border)
+    sb.hint = Skin.Text(sb, Skin.FontSmall)
+    sb.hint:SetPoint("LEFT", 8, 0)
+    sb.hint:SetText(Skin.DIM .. "Search…|r")
+    sb:SetScript("OnTextChanged", function(self)
+        self.hint:SetShown((self:GetText() or "") == "")
+        if G:IsShown() then LayoutGrid() end
+    end)
+    sb:SetScript("OnEnterPressed", function(self)
+        self:ClearFocus()
+        local p = G.shown and G.shown[1]
+        if p then givePick = p ns.RefreshMLPanel() end
+    end)
+    sb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    panel.search = sb
+    G.none = Skin.Text(G, Skin.FontSmall)
+    G.none:SetPoint("TOPLEFT", 4, -36)
+    G.none:SetText(Skin.MUTED .. "Nobody matches.|r")
+    G.buttons = {}
+    for i = 1, GRID_MAX do
+        local b = CreateFrame("Button", nil, G, "BackdropTemplate")
+        b:SetSize(GRID_W, GRID_H)
+        Skin.Backdrop(b, Skin.C.surface, Skin.C.border)
+        b.class = b:CreateTexture(nil, "ARTWORK")
+        b.class:SetSize(14, 14)
+        b.class:SetPoint("LEFT", 5, 0)
+        b.text = Skin.Text(b, Skin.FontSmall)
+        b.text:SetPoint("LEFT", b.class, "RIGHT", 6, 0)
+        b.text:SetPoint("RIGHT", b, "RIGHT", -30, 0)
+        b.text:SetJustifyH("LEFT")
+        b.text:SetWordWrap(false)
+        b.plus = Skin.Tag(b, "+1", { 0.94, 0.75, 0.38 })
+        b.plus:SetPoint("RIGHT", -4, 0)
+        b:SetScript("OnEnter", function(self) self:SetBackdropColor(Skin.C.hover[1], Skin.C.hover[2], Skin.C.hover[3], 1) end)
+        b:SetScript("OnLeave", function(self) self:SetBackdropColor(Skin.C.surface[1], Skin.C.surface[2], Skin.C.surface[3], 1) end)
+        b:SetScript("OnClick", function(self)
+            if self.person then givePick = self.person ns.RefreshMLPanel() end
+        end)
+        G.buttons[i] = b
+    end
+    G.more = Skin.Text(G, Skin.FontSmall)
+    G.more:SetPoint("TOPLEFT", 2, -34 - 6 * (GRID_H + 2) - 2)
+    G.confirm = Skin.Text(G, Skin.FontSmall)
+    G.confirm:SetPoint("BOTTOMLEFT", 0, 32)
+    G.confirm:SetPoint("RIGHT", G, "RIGHT", 0, 0)
+    G.confirm:SetJustifyH("LEFT")
+    G.confirm:SetWordWrap(false)
+    G.ms = Skin.Button(G, "Main spec", 100, 26, "primary")
+    G.ms:SetPoint("BOTTOMLEFT", 0, 0)
+    G.ms:SetScript("OnClick", function()
+        if not sel or not givePick then return end
+        local epic = (sel.quality or 4) >= 4
+        local item, who = sel, givePick.name
+        mode, givePick = nil, nil
+        Hand(item, who, epic and "MS" or nil)
+        ns.RefreshMLPanel()
+    end)
+    G.os = Skin.Button(G, "Off spec", 90, 26)
+    G.os:SetPoint("LEFT", G.ms, "RIGHT", 6, 0)
+    G.os:SetScript("OnClick", function()
+        if not sel or not givePick then return end
+        local item, who = sel, givePick.name
+        mode, givePick = nil, nil
+        Hand(item, who, "OS")
+        ns.RefreshMLPanel()
+    end)
+    G.back = Skin.Button(G, "Back", 64, 26, "ghost")
+    G.back:SetPoint("BOTTOMRIGHT", 0, 0)
+    G.back:SetScript("OnClick", function() SetMode(nil) end)
+end
+
+local function BuildDE()
+    local D = Pane(panel, -134, 226)
+    panel.deBox = D
+    D.text = Skin.Text(D)
+    D.text:SetPoint("TOPLEFT", 0, -4)
+    D.text:SetPoint("RIGHT", D, "RIGHT", 0, 0)
+    D.text:SetJustifyH("LEFT")
+    D.go = Skin.Button(D, "Disenchant", 110, 26, "primary")
+    D.go:SetPoint("BOTTOMLEFT", 0, 0)
+    D.go:SetScript("OnClick", function()
+        local de = ns.Disenchanter()
+        if not sel or not de then return end
+        local item = sel
+        mode = nil
+        Hand(item, de, "DE")
+        ns.RefreshMLPanel()
+    end)
+    local back = Skin.Button(D, "Back", 64, 26, "ghost")
+    back:SetPoint("BOTTOMRIGHT", 0, 0)
+    back:SetScript("OnClick", function() SetMode(nil) end)
 end
 
 local function CreatePanel()
-    panel = Skin.LootLayer(Skin.Window("BatonMLFrame", 420, 200, "Master loot"))
+    panel = Skin.LootLayer(Skin.Window("BatonMLFrame", W, H, "Master loot"), "mlPos")
+    panel:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        ns.db.mlPos = Skin.Pin(self) or ns.db.mlPos
+    end)
     panel.de = Skin.Text(panel, Skin.FontSmall)
-    panel.de:SetPoint("TOPLEFT", 18, -44)
-    local set = Skin.Button(panel, "Change", 70, 22, "ghost")
-    set:SetPoint("TOPRIGHT", -18, -40)
-    set:SetScript("OnClick", function() ns.PickDisenchanter() end)
-    Skin.Tooltip(set, "Disenchanter", "Who DE items are sent to. Remembered for this raid and the next until you change it.")
+    panel.de:SetPoint("TOPRIGHT", -124, -20)
+    local set = Skin.Button(panel, "Change", 64, 20, "ghost")
+    set:SetPoint("TOPRIGHT", -46, -16)
+    set:SetScript("OnClick", function()
+        ns.PickDisenchanter(function() ns.RefreshMLPanel() end)
+    end)
+    Skin.Tooltip(set, "Disenchanter", "Who DE items are sent to. You can also right-click any player and choose Set as disenchanter.")
 
-    -- Awarded but not handed over yet
-    panel.wait = Skin.Text(panel, Skin.FontSmall)
-    panel.wait:SetPoint("BOTTOMLEFT", 18, 16)
-    panel.wait:SetPoint("RIGHT", panel, "RIGHT", -110, 0)
-    panel.wait:SetJustifyH("LEFT")
-    panel.wait:SetWordWrap(false)
-    panel.giveNow = Skin.Button(panel, "Give now", 84, 24, "primary")
-    panel.giveNow:SetPoint("BOTTOMRIGHT", -14, 12)
-    panel.giveNow:SetScript("OnClick", function() RetryPending() end)
+    -- Divider between the list and the pane
+    local div = panel:CreateTexture(nil, "ARTWORK")
+    div:SetColorTexture(Skin.C.border[1], Skin.C.border[2], Skin.C.border[3], 1)
+    div:SetPoint("TOPLEFT", LEFT_W + 4, -50)
+    div:SetPoint("BOTTOMLEFT", LEFT_W + 4, 14)
+    div:SetWidth(1)
 
+    -- Left: the drops
     panel.rows = {}
     for i = 1, ROWS do
-        local row = CreateFrame("Frame", nil, panel)
-        row:SetPoint("TOPLEFT", 12, -68 - (i - 1) * 36)
-        row:SetPoint("RIGHT", panel, "RIGHT", -12, 0)
-        row:SetHeight(34)
+        local row = CreateFrame("Button", nil, panel)
+        row:SetPoint("TOPLEFT", 10, -52 - (i - 1) * 34)
+        row:SetSize(LEFT_W - 10, 32)
         Skin.RowBackground(row, i)
-        row.icon = row:CreateTexture(nil, "ARTWORK")
-        row.icon:SetSize(26, 26)
-        row.icon:SetPoint("LEFT", 6, 0)
-        row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-        local hover = CreateFrame("Button", nil, row)
-        hover:SetPoint("LEFT", 6, 0)
-        hover:SetSize(190, 30)
-        hover:SetScript("OnEnter", function(self)
-            if not row.item then return end
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            pcall(GameTooltip.SetLootItem, GameTooltip, row.item.slot)
-            GameTooltip:Show()
-        end)
-        hover:SetScript("OnLeave", GameTooltip_Hide)
-        row.name = Skin.Text(row)
+        row.sel = Skin.Selection(row)
+        row.icon = Skin.ItemIcon(row, 26)
+        row.icon:SetPoint("LEFT", 4, 0)
+        row.name = Skin.Text(row, Skin.FontSmall)
         row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
-        row.name:SetWidth(170)
+        row.name:SetPoint("RIGHT", row, "RIGHT", -54, 0)
         row.name:SetJustifyH("LEFT")
         row.name:SetWordWrap(false)
-
-        local de = Skin.Button(row, "DE", 40, 24, "ghost")
-        de:SetPoint("RIGHT", -4, 0)
-        de:SetScript("OnClick", function() if row.item then Disenchant(row.item) end end)
-        local give = Skin.Button(row, "Give", 52, 24)
-        give:SetPoint("RIGHT", de, "LEFT", -4, 0)
-        give:SetScript("OnClick", function() if row.item then Give(row.item) end end)
-        local roll = Skin.Button(row, "Roll", 52, 24, "primary")
-        roll:SetPoint("RIGHT", give, "LEFT", -4, 0)
-        roll:SetScript("OnClick", function()
-            if not row.item then return end
-            if testML then ns.TestRoll(row.item.link) else ns.StartRoll(row.item.link) end
+        row.state = Skin.Text(row, Skin.FontSmall)
+        row.state:SetPoint("RIGHT", -6, 0)
+        row:SetScript("OnClick", function(self)
+            if not self.item then return end
+            if not SameItem(sel, self.item) then sel = self.item mode, givePick, awardArmed = nil, nil, false end
+            ns.RefreshMLPanel()
         end)
-        Skin.Tooltip(roll, "Roll", "Starts a roll-off. When you award it, Baton hands the item to the winner.")
-        Skin.Tooltip(give, "Give", "Pick a raider to give it to. Epics then ask main spec or off spec; anything below epic is sent straight away.")
-        Skin.Tooltip(de, "Disenchant", "Send it to your disenchanter.")
-        row.buttons = { Roll = roll, Give = give, DE = de }
+        row:SetScript("OnEnter", function(self)
+            if not self.item then return end
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            if testML then pcall(GameTooltip.SetHyperlink, GameTooltip, self.item.link)
+            else pcall(GameTooltip.SetLootItem, GameTooltip, self.item.slot) end
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave", GameTooltip_Hide)
+        -- Old names the tests and other code use
+        row.buttons = {
+            Roll = { _scripts = { OnClick = function() if row.item then sel = row.item ns.MLRoll() end end } },
+            Give = { _scripts = { OnClick = function() if row.item then Give(row.item) end end } },
+            DE = { _scripts = { OnClick = function() if row.item then Disenchant(row.item) end end } },
+        }
         panel.rows[i] = row
     end
     panel.empty = Skin.Text(panel, Skin.FontSmall)
-    panel.empty:SetPoint("TOP", 0, -84)
+    panel.empty:SetPoint("TOPLEFT", 18, -60)
     panel.empty:SetText(Skin.DIM .. "Nothing above the loot threshold.|r")
+
+    -- Awarded but not handed over yet (under the list)
+    panel.wait = Skin.Text(panel, Skin.FontSmall)
+    panel.wait:SetPoint("BOTTOMLEFT", 14, 20)
+    panel.wait:SetWidth(LEFT_W - 90)
+    panel.wait:SetJustifyH("LEFT")
+    panel.wait:SetWordWrap(false)
+    panel.giveNow = Skin.Button(panel, "Give now", 72, 22, "primary")
+    panel.giveNow:SetPoint("BOTTOMLEFT", LEFT_W - 72, 16)
+    panel.giveNow:SetScript("OnClick", function() RetryPending() end)
+
+    -- Right: the picked drop
+    panel.paneEmpty = Skin.Text(panel, Skin.FontSmall)
+    panel.paneEmpty:SetPoint("TOPLEFT", PANE_X, -60)
+    panel.paneEmpty:SetText(Skin.DIM .. "Open a boss's loot to hand it out.|r")
+    panel.head = CreateFrame("Button", nil, panel)
+    panel.head:SetPoint("TOPLEFT", PANE_X, -52)
+    panel.head:SetSize(PANE_W, 34)
+    panel.headIcon = Skin.ItemIcon(panel.head, 32)
+    panel.headIcon:SetPoint("LEFT")
+    panel.headText = Skin.Text(panel.head, Skin.FontLarge)
+    panel.headText:SetPoint("LEFT", panel.headIcon, "RIGHT", 10, 0)
+    panel.headText:SetPoint("RIGHT", panel.head, "RIGHT", 0, 0)
+    panel.headText:SetJustifyH("LEFT")
+    panel.headText:SetWordWrap(false)
+    panel.head:SetScript("OnEnter", function(self)
+        if not sel then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        pcall(GameTooltip.SetHyperlink, GameTooltip, sel.link)
+        GameTooltip:Show()
+    end)
+    panel.head:SetScript("OnLeave", GameTooltip_Hide)
+
+    panel.actions = CreateFrame("Frame", nil, panel)
+    panel.actions:SetPoint("TOPLEFT", PANE_X, -94)
+    panel.actions:SetSize(PANE_W, 28)
+    panel.actionBtns = {}
+    local prev
+    for _, k in ipairs({ "Roll", "Give", "DE" }) do
+        local b = Skin.Chip(panel.actions, k)
+        b:SetWidth(k == "DE" and 56 or 80)
+        b:SetHeight(26)
+        if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", 0, 0) end
+        panel.actionBtns[k] = b
+        prev = b
+    end
+    panel.actionBtns.Roll:SetScript("OnClick", function() ns.MLRoll() end)
+    panel.actionBtns.Give:SetScript("OnClick", function() if sel then Give(sel) end end)
+    panel.actionBtns.DE:SetScript("OnClick", function() if sel then Disenchant(sel) end end)
+    Skin.Tooltip(panel.actionBtns.Roll, "Roll", "Starts a roll-off in raid warning. Award the winner here and Baton hands them the item.")
+    Skin.Tooltip(panel.actionBtns.Give, "Give", "Pick who gets it. Epics ask main spec (counts for +1) or off spec.")
+    Skin.Tooltip(panel.actionBtns.DE, "Disenchant", "Send it to your disenchanter.")
+
+    panel.hint = Skin.Text(panel, Skin.FontSmall)
+    panel.hint:SetPoint("TOPLEFT", PANE_X, -138)
+    panel.hint:SetWidth(PANE_W)
+    panel.hint:SetJustifyH("LEFT")
+
+    BuildRoll()
+    BuildGive()
+    BuildDE()
+
+    -- Near the top middle by default; remembers where you drag it
+    local p = ns.db.mlPos
+    panel:ClearAllPoints()
+    if p then panel:SetPoint(p[1], UIParent, p[2], p[3], p[4]) else panel:SetPoint("TOP", UIParent, "TOP", 0, -140) end
+end
+
+-- Start (or show) the roll-off for the picked drop
+function ns.MLRoll()
+    if not sel then return end
+    local r = ns.CurrentRoll and ns.CurrentRoll()
+    if r and not r.closed and r.itemID ~= sel.itemID then
+        print(ns.CHAT .. "a roll for " .. r.link .. " is still open. Award or cancel it first.")
+        return
+    end
+    if not RollFor(sel) then
+        if testML then ns.TestRoll(sel.link) else ns.StartRoll(sel.link) end
+    end
+    mode = "roll"
+    ns.RefreshMLPanel()
 end
 
 function ns.OnLootOpened()
     if ns.db.mlPanel == false or not ns.IsMasterLooter() then return end
     if not panel then CreatePanel() end
-    if not Skin.PlaceBeside(panel, "BatonMLFrame") then
-        panel:SetPoint("LEFT", UIParent, "CENTER", 120, 80)
-    end
     panel:Show()
+    if ns.HideRollWindow then ns.HideRollWindow() end
     -- Hand over anything awarded while this loot was closed
     RetryPending()
     ns.RefreshMLPanel()
@@ -591,7 +1090,9 @@ function ns.OnLootClosed()
     if testML then return end -- the test panel stays until you close it
     if panel then panel:Hide() end
     if picker then picker:Hide() end
-    if giveBox then giveBox:Hide() end
+    -- A roll-off still running: keep it in its own small window so you can award it
+    local r = ns.CurrentRoll and ns.CurrentRoll()
+    if r and ns.ShowRollWindow then ns.ShowRollWindow() end
 end
 
 ------------------------------------------------------------------------
@@ -607,8 +1108,7 @@ function ns.TestMasterLoot()
     testML = { items = items, cands = cands }
     ns.TestRaid()
     if not panel then CreatePanel() end
-    panel:ClearAllPoints()
-    panel:SetPoint("LEFT", UIParent, "CENTER", 60, 60)
+    sel, mode, givePick = nil, nil, nil
     panel.title:SetText("Master loot  |cff9499a8(test)|r")
     panel:Show()
     ns.RefreshMLPanel()
@@ -629,5 +1129,4 @@ function ns.EndTestMasterLoot()
         panel.close:SetScript("OnClick", function() panel:Hide() end)
     end
     if picker then picker:Hide() end
-    if giveBox then giveBox:Hide() end
 end

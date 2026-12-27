@@ -29,11 +29,11 @@ Loot rolls and raid leading for WoW Forever, in one light addon. Roll off items 
 - The game's big roll popups are hidden while these are on (`/baton rolls toggle` turns them off; `/reload` to get the game's popups back). `/baton rolls test` shows sample rows so you can drag the bar where you want it.
 
 ### Master loot
-- **Master loot panel:** when you're master looter and open any loot, a panel opens beside the loot window with every item above the loot threshold, each with three buttons:
-  - **Roll** starts a roll-off. When you award it, Baton hands the item to the winner. If you closed the loot first, it's handed over the next time you open it.
-  - **Give** lists the raiders who can receive it. Epics then ask main spec or off spec (main spec counts for +1); anything below epic is sent straight away and posted in raid chat.
-  - **DE** sends it to your disenchanter.
-- **Disenchanter:** right-click any player (raid or party frame, their portrait, or their name in chat) and choose **Set as disenchanter**. You can also click **Set** on the master loot panel, or just click DE: if nobody is set, it asks who and sends the item. It's remembered until you change it. Disenchanted items never count for +1, and the roll window has a DE button for items nobody wants. Items you hand to your disenchanter through the game's own master loot menu are logged as disenchanted too.
+- **Master loot window:** when you're master looter and open any loot, one window opens near the top middle of the screen (drag it anywhere; it remembers). The drops are on the left; click one and its **Roll**, **Give** and **DE** are on the right, all in the same window:
+  - **Roll** starts a roll-off. The rolls come in live right there, sorted by who would win, with ties flagged and rolls that can't win greyed out. Roll yourself with **Roll MS** / **Roll OS**, click a name to pick someone other than the top roll, then **Award** (with a Counts as +1 switch). If something looks off (not the top roll, a tie), Award asks for a second click. Baton hands the item to the winner; if you closed the loot first, it's handed over the next time you open it.
+  - **Give** shows the raiders who can receive it, by class, with a search box and their +1 tonight. Pick one, then **Main spec** (counts for +1) or **Off spec** for epics, or **Give** for anything below epic.
+  - **DE** sends it to your disenchanter after one confirm click.
+- **Disenchanter:** right-click any player (raid or party frame, their portrait, or their name in chat) and choose **Set as disenchanter**, or click **Change** at the top of the master loot window. It's remembered until you change it. Disenchanted items never count for +1, and the roll window has a DE button for items nobody wants. Items you hand to your disenchanter through the game's own master loot menu are logged as disenchanted too.
 
 ### Loot log
 - **Recorded automatically** every raid night: every drop from green up, who got it, and how (roll-off with their roll and +1, given by the master looter, disenchanted, or a group loot roll with everyone's Need/Greed rolls).

@@ -303,7 +303,7 @@ end
 -- Place a loot window to the right of the last one showing, in this order:
 -- the game's loot window, the master loot panel, the roll window, the player
 -- picker. Each new one lines up beside the others instead of on top.
-local CHAIN = { "LootFrame", "BatonMLFrame", "BatonRollFrame", "BatonPlayerPicker" }
+local CHAIN = { "LootFrame", "BatonRollFrame", "BatonPlayerPicker" }
 function Skin.PlaceBeside(f, upTo)
     local anchor
     for _, name in ipairs(CHAIN) do
