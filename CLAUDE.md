@@ -109,6 +109,8 @@ Soft reserves (SR) and hard reserves (HR): later, user's call.
   ("START_LOOT_ROLL") (same as EllesmereUI's Loot Roll Frame; turning ours off
   needs /reload). Forever has no DE or Transmog roll. Warns if EllesmereUI's
   Loot Roll Frame is also on (the user turned that off to use Baton's).
+- ML Give pane: `givePlus` switch (G.plus, default = epic) → Hand(item, name, kind, plus) → ns.RecordGive(..., plus) sets entry.plusOne explicitly. DE mode reuses the Give pane (panel.deBox = panel.give, deBox.go = give.ms), preselects ns.Disenchanter(), Hand(item, who, "DE"); sets the disenchanter if none. Roll pane DE: ns.CancelRoll(true) then SetMode("de").
+- Raid bar target markers are SecureActionButtons (type "raidtarget", unit "target", action "toggle"; Clear all = action "clear-all"). Never call SetRaidTarget from Baton's Lua: it gets blocked in combat.
 - `RaidBar.lua`: `BatonRaidBar` (LootLayer "raidBarPos", strata HIGH),
   built on first need. Shown via RegisterStateDriver "[group] show; hide" when
   `db.raidBar ~= false` and CanLead (party, or raid lead/assist); visibility

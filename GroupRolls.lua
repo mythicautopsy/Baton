@@ -1037,6 +1037,20 @@ end
 
 -- Newer API (per drop): a state per player, and a winner
 local STATE_CHOICE = { [0] = 1, [1] = 1, [2] = 2, [3] = 2, [5] = 0 } -- NeedMS, NeedOS, Transmog, Greed, Pass
+do -- read the numbers by name from the game when it has them: they aren't the same in every client
+    local E = Enum and Enum.EncounterLootDropRollState
+    if type(E) == "table" and E.Greed ~= nil then
+        local by = { NeedMainSpec = 1, NeedOffSpec = 1, Need = 1, Transmog = 2, Greed = 2, Disenchant = 2, Pass = 0 }
+        STATE_CHOICE = {}
+        for k, v in pairs(E) do if by[k] and type(v) == "number" then STATE_CHOICE[v] = by[k] end end
+    end
+end
+-- The chat's own words ("Need Roll - 45 for X by You") win over the history's state
+local function SaidChoice(rec, name, choice)
+    local said = rec.said and rec.said[ns.NameKey(name)]
+    if said ~= nil and choice ~= 0 and said ~= 0 then return said end
+    return choice
+end
 -- Each drop in the history belongs to one record for good: the first time
 -- we see a drop, it takes the oldest record of that item that no drop has
 -- claimed yet (drops come in the same order as the rolls started). Two of
@@ -1075,12 +1089,15 @@ local function FromDrop(drop, key)
         local name = info.playerName
         local choice = STATE_CHOICE[info.state]
         if name and not ns.IsSecret(name) and choice then
+            choice = SaidChoice(rec, name, choice)
             if info.roll and not ns.IsSecret(info.roll) and choice ~= 0 then AddRollValue(rec, name, choice, info.roll) else AddPick(rec, name, choice) end
         end
     end
     local w = drop.winner
     if w and w.playerName and not ns.IsSecret(w.playerName) then
-        Finish(rec, w.playerName, STATE_CHOICE[w.state], (not ns.IsSecret(w.roll)) and w.roll or nil)
+        local wc = STATE_CHOICE[w.state]
+        if wc then wc = SaidChoice(rec, w.playerName, wc) end
+        Finish(rec, w.playerName, wc, (not ns.IsSecret(w.roll)) and w.roll or nil)
     elseif drop.allPassed then
         Finish(rec, nil)
     else
@@ -1201,13 +1218,19 @@ function ns.OnRollChat(msg)
         local item = ItemOf(kind == "pick" and a[2] or a[1])
         local key = ns.NameKey(name)
         local rec = FindRecord(item, function(r) return not r.picks[key] end) or FindRecord(item)
+        if rec and key then rec.said = rec.said or {} rec.said[key] = c.choice end
         AddPick(rec, name, c.choice)
     elseif kind == "roll" then
         local roll, item, name = tonumber(a[1]), ItemOf(a[2]), a[3]
         if name == YOU or name == "you" then name = me end
         local key = ns.NameKey(name)
         local rec = FindRecord(item, function(r) local p = r.picks[key] return not (p and p.roll) end) or FindRecord(item)
+        if rec and key then rec.said = rec.said or {} rec.said[key] = c.choice end
         AddRollValue(rec, name, c.choice, roll)
+        if rec and rec.finished and rec.winner and ns.FirstName(rec.winner) == ns.FirstName(name) and c.choice then
+            rec.winChoice = c.choice
+        end
+        if rec then Refresh() end
     elseif kind == "won" or kind == "wonself" then
         local name = kind == "won" and a[1] or me
         local item = ItemOf(kind == "won" and a[2] or a[1])

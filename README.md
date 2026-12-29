@@ -31,8 +31,8 @@ Loot rolls and raid leading for WoW Forever, in one light addon. Roll off items 
 ### Master loot
 - **Master loot window:** when you're master looter and open any loot, one window opens near the top middle of the screen (drag it anywhere; it remembers). The drops are on the left; click one and its **Roll**, **Give** and **DE** are on the right, all in the same window:
   - **Roll** starts a roll-off. The rolls come in live right there, sorted by who would win, with ties flagged and rolls that can't win greyed out. Roll yourself with **Roll MS** / **Roll OS**, click a name to pick someone other than the top roll, then **Award** (with a Counts as +1 switch). If something looks off (not the top roll, a tie), Award asks for a second click. Baton hands the item to the winner; if you closed the loot first, it's handed over the next time you open it.
-  - **Give** shows the raiders who can receive it, by class, with a search box and their +1 tonight. Pick one, then **Main spec** (counts for +1) or **Off spec** for epics, or **Give** for anything below epic.
-  - **DE** sends it to your disenchanter after one confirm click.
+  - **Give** shows the raiders who can receive it, by class, with a search box and their +1 tonight. Pick one, set **Counts as +1** (on for epics, off below epic), then **Main spec** or **Off spec** for epics, or **Give** for anything below epic.
+  - **DE** shows the same list with your disenchanter already picked. Pick someone else if you like, then **Disenchant**. It's logged as disenchanted and never counts for +1.
 - **Disenchanter:** right-click any player (raid or party frame, their portrait, or their name in chat) and choose **Set as disenchanter**, or click **Change** at the top of the master loot window. It's remembered until you change it. Disenchanted items never count for +1, and the roll window has a DE button for items nobody wants. Items you hand to your disenchanter through the game's own master loot menu are logged as disenchanted too.
 
 ### Loot log

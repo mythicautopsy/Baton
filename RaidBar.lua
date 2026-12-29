@@ -159,21 +159,11 @@ local function ToggleLoot()
     C_Timer.After(1.2, function() ns.RefreshRaidBar() end)
 end
 
-local function MarkTarget(i)
-    if not UnitExists("target") then
-        print(ns.CHAT .. "target something first.")
-        return
-    end
-    local cur = GetRaidTargetIndex and GetRaidTargetIndex("target")
-    if SetRaidTarget then SetRaidTarget("target", cur == i and 0 or i) end
-end
-
--- Remove every target marker: put each on yourself, then take it off
-local function ClearTargets()
-    if not SetRaidTarget then return end
-    for i = 1, 8 do SetRaidTarget("player", i) end
-    SetRaidTarget("player", 0)
-end
+-- Target markers are secure buttons too (type "raidtarget"). Setting a
+-- raid icon from addon code is blocked in combat on Forever ("Baton has
+-- been blocked from an action only available to the Blizzard UI"), so
+-- the game's own secure code does it for us. Never call SetRaidTarget
+-- from Baton's Lua.
 
 ------------------------------------------------------------------------
 -- Building the bar
@@ -210,8 +200,9 @@ local function NameList(list, max)
     return table.concat(out, ", ")
 end
 
-local function IconButton(parent, icon, size)
-    local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+local function IconButton(parent, icon, size, secure)
+    local b = CreateFrame("Button", nil, parent,
+        secure and "SecureActionButtonTemplate,BackdropTemplate" or "BackdropTemplate")
     b:SetSize(size, size)
     Skin.Backdrop(b, Skin.C.surface2, Skin.C.border)
     b.tex = b:CreateTexture(nil, "ARTWORK")
@@ -379,17 +370,23 @@ local function CreateBar()
     -- Row 2: target markers
     bar.targets = {}
     for pos, i in ipairs(ICON_ORDER) do
-        local b = IconButton(bar, IconPath(i), BTN)
+        local b = IconButton(bar, IconPath(i), BTN, true)
         b:SetPoint("TOPLEFT", left + (pos - 1) * (BTN + gap), -(pad + BTN + gap))
         b.tipTitle = TARGET_NAME[i] .. " (target marker)"
-        b.tipText = "Puts it on your target. Click again to remove it."
-        b:SetScript("OnClick", function() MarkTarget(i) end)
+        b.tipText = "Puts it on your target. Click again to remove it. Works in combat."
+        b:SetAttribute("type", "raidtarget")
+        b:SetAttribute("unit", "target")
+        b:SetAttribute("marker", i)
+        b:SetAttribute("action", "toggle")
+        b:RegisterForClicks("AnyUp", "AnyDown")
         bar.targets[i] = b
     end
-    local clearT = IconButton(bar, "Interface\\Buttons\\UI-GroupLoot-Pass-Up", BTN)
+    local clearT = IconButton(bar, "Interface\\Buttons\\UI-GroupLoot-Pass-Up", BTN, true)
     clearT:SetPoint("TOPLEFT", left + 8 * (BTN + gap), -(pad + BTN + gap))
     clearT.tipTitle = "Clear all target markers"
-    clearT:SetScript("OnClick", ClearTargets)
+    clearT:SetAttribute("type", "raidtarget")
+    clearT:SetAttribute("action", "clear-all")
+    clearT:RegisterForClicks("AnyUp", "AnyDown")
 
     -- Row 3: world markers (secure: they work in combat)
     bar.world = {}

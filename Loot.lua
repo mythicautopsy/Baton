@@ -253,10 +253,12 @@ function ns.RecordAward(roll, winner)
 end
 
 -- Give / DE from the master loot panel (or DE from the roll window)
-function ns.RecordGive(link, itemID, name, kind, raid)
+-- plus: counts for +1 (nil = only main spec does). DE never does.
+function ns.RecordGive(link, itemID, name, kind, raid, plus)
     local fake = { link = link, itemID = itemID, raid = raid }
     local entry = ns.RecordAward(fake, { player = name, kind = kind })
     if entry then
+        if kind == "DE" then entry.plusOne = false elseif plus ~= nil then entry.plusOne = plus and true or false end
         entry.rolls, entry.assigned = nil, kind ~= "DE" or nil
         entry.winRoll = (kind == "DE" and { choice = "disenchanted" }) or { choice = kind and (kind .. " (assigned)") or "assigned" }
     end
@@ -323,10 +325,10 @@ function ns.DisenchantRoll()
     if ns.RefreshUI then ns.RefreshUI() end
 end
 
-function ns.CancelRoll()
+function ns.CancelRoll(quiet)
     if not current then return end
     if confirm then confirm:Hide() end
-    if not current.closed then Say("Roll for " .. current.link .. " cancelled.") end
+    if not current.closed and not quiet then Say("Roll for " .. current.link .. " cancelled.") end
     if ticker then ticker:Cancel() ticker = nil end
     current = nil
     if ns.HideRollWindow then ns.HideRollWindow() end

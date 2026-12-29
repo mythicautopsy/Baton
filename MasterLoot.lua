@@ -385,18 +385,20 @@ local function Announce(msg, quiet)
     print(ns.CHAT .. msg)
 end
 
-local function Hand(item, name, kind)
+-- plus: does this give count for +1? (nil = main spec does, like before)
+local function Hand(item, name, kind, plus)
+    if kind == "DE" then plus = false elseif plus == nil then plus = kind == "MS" end
     if not GiveNow(item.itemID, name) then
         print(ns.CHAT .. "couldn't hand " .. item.link .. " to " .. name .. ".")
         return
     end
     local how = (kind == "DE" and "DE") or (kind and (kind .. ", assigned")) or "assigned"
-    -- A main-spec give adds +1 too: say what they're on now
+    -- A give that counts for +1: say what they're on now
     local after = ""
-    if kind == "MS" and ns.PlusOne then after = " · " .. name .. " is now +" .. ((ns.PlusOne(name) or 0) + 1) end
+    if plus and ns.PlusOne then after = " · " .. name .. " is now +" .. ((ns.PlusOne(name) or 0) + 1) end
     -- Quick gives below epic go to raid chat, not raid warning, to keep it quiet
     Announce(string.format("%s goes to %s (%s)%s", item.link, name, how, after), kind == nil)
-    if ns.RecordGive then ns.RecordGive(item.link, item.itemID, name, kind, testML and ns.TestRaid() or nil) end
+    if ns.RecordGive then ns.RecordGive(item.link, item.itemID, name, kind, testML and ns.TestRaid() or nil, plus) end
     if ns.RefreshUI then ns.RefreshUI() end
 end
 
@@ -420,7 +422,8 @@ local GRID_MAX = 12 -- 6 rows of 2; search finds the rest
 
 local sel      -- the picked drop: { slot, link, itemID, icon, quality }
 local mode     -- nil | "roll" | "give" | "de"
-local givePick -- { name, class } chosen in the player grid
+local givePick -- { name, class } chosen in the player grid (Give and DE)
+local givePlus -- Give: does it count for +1 (the switch; set when you pick someone)
 local awardArmed -- Award clicked once with a warning showing
 
 -- "Saber Shade-Realm" -> "Saber Shade" for showing (FirstName is a lookup key)
@@ -436,8 +439,15 @@ local function RollFor(item)
 end
 
 local function SetMode(m)
-    mode, givePick, awardArmed = m, nil, false
+    mode, givePick, givePlus, awardArmed = m, nil, nil, false
     if panel and panel.search then panel.search:SetText("") panel.search:ClearFocus() end
+    -- DE starts with your disenchanter picked; click anyone else to change it
+    if m == "de" and sel then
+        local de = ns.Disenchanter()
+        for _, c in ipairs(Candidates(sel.slot)) do
+            if de and SameName(de, c.name) then givePick = { name = c.name, class = c.class } break end
+        end
+    end
     ns.RefreshMLPanel()
 end
 
@@ -448,10 +458,8 @@ local function Give(item)
 end
 
 local function Disenchant(item)
+    if #Candidates(item.slot) == 0 then print(ns.CHAT .. "nobody can receive " .. item.link .. " right now.") return end
     sel = item
-    if not ns.Disenchanter() then
-        print(ns.CHAT .. "pick your disenchanter first: click Change at the top, or right-click a player.")
-    end
     SetMode("de")
 end
 
@@ -605,30 +613,27 @@ local function RefreshGive()
     G.people = SortPeople(Candidates(sel.slot))
     LayoutGrid()
     local epic = (sel.quality or 4) >= 4
-    if givePick then
+    local de = mode == "de"
+    G.plusRow:SetShown(givePick ~= nil and not de)
+    if givePick and de then
+        G.confirm:SetText("Disenchant: " .. ns.ColorName(Show(givePick.name), givePick.class)
+            .. Skin.MUTED .. "  · logged as DE, no +1|r")
+        G.ms:SetText("Disenchant")
+        G.ms:Show()
+        G.os:Hide()
+    elseif givePick then
+        if givePlus == nil then givePlus = epic end
+        G.plus:SetChecked(givePlus)
         local plus = ns.PlusOne and ns.PlusOne(givePick.name) or 0
         G.confirm:SetText("Give to " .. ns.ColorName(Show(givePick.name), givePick.class)
-            .. (epic and (Skin.MUTED .. "  · main spec counts for +1" .. (plus > 0 and (", they're +" .. plus) or "") .. "|r") or ""))
+            .. (plus > 0 and (Skin.MUTED .. "  · they're +" .. plus .. "|r") or ""))
         G.ms:SetText(epic and "Main spec" or "Give")
         G.ms:Show()
         G.os:SetShown(epic)
     else
-        G.confirm:SetText(Skin.MUTED .. "Pick who gets it. Type to search; Enter picks the first.|r")
+        G.confirm:SetText(Skin.MUTED .. (de and "Pick who disenchants it." or "Pick who gets it.") .. " Type to search; Enter picks the first.|r")
         G.ms:Hide()
         G.os:Hide()
-    end
-end
-
-local function RefreshDE()
-    local D = panel.deBox
-    local de = ns.Disenchanter()
-    if de then
-        local _, class = UnitClass(de)
-        D.text:SetText("Send it to " .. ns.ColorName(de, class) .. " to disenchant?\n" .. Skin.MUTED .. "Recorded as disenchanted. Never counts for +1.|r")
-        D.go:Show()
-    else
-        D.text:SetText(Skin.WARN .. "No disenchanter set.|r\n" .. Skin.MUTED .. "Click Change at the top, or right-click a player and choose Set as disenchanter.|r")
-        D.go:Hide()
     end
 end
 
@@ -675,8 +680,7 @@ function ns.RefreshMLPanel()
     if sel and rr then mode = "roll" end
     if sel and mode == "roll" and not rr then mode = nil end
     P.roll:SetShown(sel ~= nil and mode == "roll")
-    P.give:SetShown(sel ~= nil and mode == "give")
-    P.deBox:SetShown(sel ~= nil and mode == "de")
+    P.give:SetShown(sel ~= nil and (mode == "give" or mode == "de"))
     P.hint:SetShown(sel ~= nil and mode == nil)
     if not sel then return end
     P.headIcon:SetItem(sel.itemID, sel.quality, sel.icon)
@@ -688,8 +692,7 @@ function ns.RefreshMLPanel()
     P.hint:SetText(other and (Skin.WARN .. "A roll-off for " .. r.link .. " is still open.|r\n" .. Skin.MUTED .. "Pick it on the left to award it first.|r")
         or (Skin.MUTED .. "Roll starts a roll-off in raid warning; Baton hands the item to the winner.\nGive hands it to someone you pick. DE sends it to your disenchanter.|r"))
     if mode == "roll" and rr then RefreshRoll(rr)
-    elseif mode == "give" then RefreshGive()
-    elseif mode == "de" then RefreshDE() end
+    elseif mode == "give" or mode == "de" then RefreshGive() end
 end
 
 ------------------------------------------------------------------------
@@ -804,8 +807,18 @@ local function BuildRoll()
     pl:SetText("Counts as +1")
     P.de = Skin.Button(P, "DE", 40, 26, "ghost")
     P.de:SetPoint("BOTTOMRIGHT", P, "BOTTOMRIGHT", -84, 0)
-    P.de:SetScript("OnClick", function() mode = nil ns.DisenchantRoll() ns.RefreshMLPanel() end)
-    Skin.Tooltip(P.de, "Disenchant", "Nobody needs it: send it to your disenchanter.")
+    P.de:SetScript("OnClick", function()
+        -- Nobody needs it: end the roll-off and pick who disenchants it
+        if sel and sel.slot then
+            local item = sel
+            ns.CancelRoll(true)
+            sel = item
+            SetMode("de")
+        else
+            mode = nil ns.DisenchantRoll() ns.RefreshMLPanel()
+        end
+    end)
+    Skin.Tooltip(P.de, "Disenchant", "Nobody needs it: end the roll-off and pick who disenchants it.")
     P.stop = Skin.Button(P, "Stop rolls", 80, 26)
     P.stop:SetPoint("BOTTOMRIGHT", 0, 0)
     P.stop:SetScript("OnClick", function()
@@ -843,7 +856,7 @@ local function BuildGive()
     sb:SetScript("OnEnterPressed", function(self)
         self:ClearFocus()
         local p = G.shown and G.shown[1]
-        if p then givePick = p ns.RefreshMLPanel() end
+        if p then givePick, givePlus = p, nil ns.RefreshMLPanel() end
     end)
     sb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     panel.search = sb
@@ -868,7 +881,7 @@ local function BuildGive()
         b:SetScript("OnEnter", function(self) self:SetBackdropColor(Skin.C.hover[1], Skin.C.hover[2], Skin.C.hover[3], 1) end)
         b:SetScript("OnLeave", function(self) self:SetBackdropColor(Skin.C.surface[1], Skin.C.surface[2], Skin.C.surface[3], 1) end)
         b:SetScript("OnClick", function(self)
-            if self.person then givePick = self.person ns.RefreshMLPanel() end
+            if self.person then givePick, givePlus = self.person, nil ns.RefreshMLPanel() end
         end)
         G.buttons[i] = b
     end
@@ -876,26 +889,40 @@ local function BuildGive()
     G.more:SetPoint("TOPLEFT", 2, -34 - 6 * (GRID_H + 2) - 2)
     G.confirm = Skin.Text(G, Skin.FontSmall)
     G.confirm:SetPoint("BOTTOMLEFT", 0, 32)
-    G.confirm:SetPoint("RIGHT", G, "RIGHT", 0, 0)
     G.confirm:SetJustifyH("LEFT")
     G.confirm:SetWordWrap(false)
+    G.plusRow = CreateFrame("Frame", nil, G)
+    G.plusRow:SetPoint("BOTTOMRIGHT", G, "BOTTOMRIGHT", 0, 30)
+    G.plusRow:SetSize(116, 22)
+    G.plus = Skin.Toggle(G.plusRow, function(on) givePlus = on ns.RefreshMLPanel() end)
+    G.plus:SetPoint("LEFT", 0, 0)
+    local pl = Skin.Text(G.plusRow, Skin.FontSmall)
+    pl:SetPoint("LEFT", G.plus, "RIGHT", 6, 0)
+    pl:SetText("Counts as +1")
+    G.confirm:SetPoint("RIGHT", G.plusRow, "LEFT", -8, 0)
     G.ms = Skin.Button(G, "Main spec", 100, 26, "primary")
     G.ms:SetPoint("BOTTOMLEFT", 0, 0)
     G.ms:SetScript("OnClick", function()
         if not sel or not givePick then return end
         local epic = (sel.quality or 4) >= 4
-        local item, who = sel, givePick.name
-        mode, givePick = nil, nil
-        Hand(item, who, epic and "MS" or nil)
+        local item, who, plus, de = sel, givePick.name, givePlus and true or false, mode == "de"
+        mode, givePick, givePlus = nil, nil, nil
+        if de then
+            -- Nobody set as disenchanter yet: remember this one for tonight
+            if not ns.Disenchanter() then ns.SetDisenchanter(who) end
+            Hand(item, who, "DE")
+        else
+            Hand(item, who, epic and "MS" or nil, plus)
+        end
         ns.RefreshMLPanel()
     end)
     G.os = Skin.Button(G, "Off spec", 90, 26)
     G.os:SetPoint("LEFT", G.ms, "RIGHT", 6, 0)
     G.os:SetScript("OnClick", function()
         if not sel or not givePick then return end
-        local item, who = sel, givePick.name
-        mode, givePick = nil, nil
-        Hand(item, who, "OS")
+        local item, who, plus = sel, givePick.name, givePlus and true or false
+        mode, givePick, givePlus = nil, nil, nil
+        Hand(item, who, "OS", plus)
         ns.RefreshMLPanel()
     end)
     G.back = Skin.Button(G, "Back", 64, 26, "ghost")
@@ -903,26 +930,10 @@ local function BuildGive()
     G.back:SetScript("OnClick", function() SetMode(nil) end)
 end
 
+-- DE uses the Give pane (same player grid, the disenchanter picked first)
 local function BuildDE()
-    local D = Pane(panel, -134, 226)
-    panel.deBox = D
-    D.text = Skin.Text(D)
-    D.text:SetPoint("TOPLEFT", 0, -4)
-    D.text:SetPoint("RIGHT", D, "RIGHT", 0, 0)
-    D.text:SetJustifyH("LEFT")
-    D.go = Skin.Button(D, "Disenchant", 110, 26, "primary")
-    D.go:SetPoint("BOTTOMLEFT", 0, 0)
-    D.go:SetScript("OnClick", function()
-        local de = ns.Disenchanter()
-        if not sel or not de then return end
-        local item = sel
-        mode = nil
-        Hand(item, de, "DE")
-        ns.RefreshMLPanel()
-    end)
-    local back = Skin.Button(D, "Back", 64, 26, "ghost")
-    back:SetPoint("BOTTOMRIGHT", 0, 0)
-    back:SetScript("OnClick", function() SetMode(nil) end)
+    panel.deBox = panel.give
+    panel.deBox.go = panel.give.ms
 end
 
 local function CreatePanel()

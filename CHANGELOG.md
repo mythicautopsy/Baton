@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.4
+
+- Fixed: group loot rolls could show everyone as Greed even when they rolled Need. Baton now reads the roll types by name from the game, and when the chat says "Need Roll" it trusts that over the loot history.
+- Master loot Give has a Counts as +1 switch. It starts on for epics and off for anything below epic; flip it before you click Main spec, Off spec or Give.
+- Master loot DE lets you pick who gets the item, using the same player list as Give, with your disenchanter already picked. It's logged as disenchanted and never counts for +1. If no disenchanter is set yet, the player you pick becomes it for the night. DE in the middle of a roll-off ends the roll-off and opens the same list.
+- Fixed: clicking a target marker on the raid bar sometimes failed with "Baton has been blocked from an action only available to the Blizzard UI", mostly in combat. Target markers and Clear all now use the game's own secure marker buttons, like the ground markers, so they work in and out of combat.
+
 ## 1.0.3
 
 - New master loot window: one window near the top middle of the screen (it remembers where you drag it) with the drops on the left and the picked drop's Roll, Give and DE on the right. Live rolls, Award (with Counts as +1) and the player picker are all inside it, so nothing piles up at the edge of the screen or on top of the buttons.
