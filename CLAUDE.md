@@ -110,6 +110,7 @@ Soft reserves (SR) and hard reserves (HR): later, user's call.
   needs /reload). Forever has no DE or Transmog roll. Warns if EllesmereUI's
   Loot Roll Frame is also on (the user turned that off to use Baton's).
 - ML Give pane: `givePlus` switch (G.plus, default = epic) → Hand(item, name, kind, plus) → ns.RecordGive(..., plus) sets entry.plusOne explicitly. DE mode reuses the Give pane (panel.deBox = panel.give, deBox.go = give.ms), preselects ns.Disenchanter(), Hand(item, who, "DE"); sets the disenchanter if none. Roll pane DE: ns.CancelRoll(true) then SetMode("de").
+- `RaidCheck.lua`: window `BatonRaidCheck` (not on UISpecialFrames, pos db.raidCheckPos). Own event frame (READY_CHECK*, ROLE_POLL_BEGIN, ROLE_CHANGED_INFORM, PLAYER_ROLES_ASSIGNED, GROUP_ROSTER_UPDATE). Snapshots GetReadyCheckStatus into check.status[name] while active (the game forgets after FINISHED). ns.StartReadyCheck / ns.StartRoleCheck (InitiateRolePoll, guarded). Raid bar Ready: left = StartReadyCheck, right = StartRoleCheck.
 - Raid bar target markers are SecureActionButtons (type "raidtarget", unit "target", action "toggle"; Clear all = action "clear-all"). Never call SetRaidTarget from Baton's Lua: it gets blocked in combat.
 - `RaidBar.lua`: `BatonRaidBar` (LootLayer "raidBarPos", strata HIGH),
   built on first need. Shown via RegisterStateDriver "[group] show; hide" when

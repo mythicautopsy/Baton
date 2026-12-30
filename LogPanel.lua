@@ -1047,7 +1047,12 @@ end
 function ns.SelectedRaidId() return selectedId end
 
 function ns.ToggleWindow()
-    if not win then CreateWindow() end
+    -- A new window starts out shown, so the first toggle used to hide it
+    -- straight away and /baton needed typing twice
+    if not win then
+        CreateWindow()
+        win:Hide()
+    end
     if win:IsShown() then win:Hide() else win:Show() end
 end
 

@@ -54,6 +54,8 @@ Loot rolls and raid leading for WoW Forever, in one light addon. Roll off items 
 ### Raid bar
 A small strip for raid leaders, shown only when you're in a group and can use it (in a party, or as raid leader or assist). Drag the gold dots on its left to move it; right-click them to lock it in place. The rows are labelled Target and Ground so the two kinds of markers don't get mixed up.
 - **Ready** runs a ready check and shows it live: a green fill with how many have answered (12/20), then "All ready" or "3 not ready" for 10 seconds. Hover it to see who isn't ready.
+- **The raid check window** opens with every ready check you can lead. It lists everyone by raid group, with their role icon and their answer (ready, not ready, waiting, no answer, offline), the count at the top, and how many tanks, healers and damage you have. It closes by itself a few seconds after everyone is ready; drag it anywhere. `/baton ready` starts a check, `/baton roles` opens the window.
+- **Role check:** right-click **Ready**, or click **Role check** in the window. Everyone picks tank, healer or damage, and the icons update as they answer.
 - **Pull 10** starts the game's countdown for everyone and counts down on the button with a draining bar (red for the last 3 seconds); click again to cancel, right-click to pick 5, 10 or 15 seconds. When everyone is ready, Pull gets a gold edge for a few seconds.
 - Ready checks and pulls started by another leader or assist show on your bar too.
 - **Loot** shows the current loot method (Group loot, or Master · Epic) and switches between master loot (you) and group loot. Right-click to choose the master loot threshold (Uncommon, Rare or Epic).

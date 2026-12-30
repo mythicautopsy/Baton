@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.5
+
+- New raid check window: opens with each ready check you can lead and lists everyone by raid group with their role and their answer, plus how many tanks, healers and damage you have. Closes itself a few seconds after everyone is ready. `/baton ready`, `/baton roles`.
+- Role check: right-click Ready on the raid bar, or use the Role check button in the window.
+- Fixed: the first /baton after logging in or a /reload sometimes did nothing, and you had to type it again.
+
 ## 1.0.4
 
 - Fixed: group loot rolls could show everyone as Greed even when they rolled Need. Baton now reads the roll types by name from the game, and when the chat says "Need Roll" it trusts that over the loot history.

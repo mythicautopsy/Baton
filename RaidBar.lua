@@ -1,6 +1,8 @@
 -- Baton: raid bar. One small, movable strip for the raid leader:
 --
---   [Ready] [Pull 10] [Loot: ML]         Ready check, pull countdown (right-
+--   [Ready] [Pull 10] [Loot: ML]         Ready check (right-click: role
+--                                        check; both open RaidCheck.lua's
+--                                        window), pull countdown (right-
 --                                        click for 5 / 10 / 15s), loot method
 --   (8 target icons)  [x]                click: mark your target (again: clear)
 --   (8 world flares)  [x]                click: place a ground marker; right-
@@ -294,7 +296,11 @@ local function CreateBar()
     -- Row 1: Ready, Pull, Loot
     local rowW = 9 * BTN + 8 * gap
     local readyW, pullW = 68, 58
-    bar.ready = TextButton("Ready", readyW, function() if DoReadyCheck then DoReadyCheck() end end)
+    -- Click: ready check (or show it, if one is running). Right-click: role check.
+    bar.ready = TextButton("Ready", readyW, function(_, button)
+        if button == "RightButton" then ns.StartRoleCheck() else ns.StartReadyCheck() end
+    end)
+    bar.ready:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     AddFill(bar.ready)
     bar.ready:HookScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -309,8 +315,9 @@ local function CreateBar()
                 GameTooltip:AddLine("|cff9499a8No answer yet:|r " .. NameList(rc.waiting, 12), 1, 1, 1, true)
             end
         else
-            GameTooltip:AddLine("Ask the group if everyone is ready. The button then shows who answered.", 0.8, 0.8, 0.8, true)
+            GameTooltip:AddLine("Ask the group if everyone is ready. A window shows each player's answer and role.", 0.8, 0.8, 0.8, true)
         end
+        GameTooltip:AddLine("Right-click: role check", 0.8, 0.8, 0.8)
         GameTooltip:Show()
     end)
     bar.ready:HookScript("OnLeave", GameTooltip_Hide)

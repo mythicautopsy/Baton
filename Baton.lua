@@ -143,6 +143,8 @@ local HELP = {
     "/loot - open or close the Loot rolls table (same as /baton rolls)",
     "/baton card - loot card of the latest night, to screenshot for Discord",
     "/baton bar - raid bar on/off (ready check, pull, loot method, target and ground markers)",
+    "/baton ready - ready check, with a window of everyone's answer and role",
+    "/baton roles - that window on its own; /baton roles check - a role check",
     "/baton test - Test mode: practise a raid roll-off, the roll popup, group loot or master loot",
     "/baton testroll - practice roll-off on your own",
     "/baton de <name> - set the disenchanter (or target them and type /baton de)",
@@ -192,6 +194,12 @@ SlashCmdList.BATON = function(msg)
             id = best
         end
         ns.ShowLootCard(id)
+    elseif cmd == "ready" or cmd == "rc" then
+        ns.StartReadyCheck()
+    elseif cmd == "roles" or cmd == "role" then
+        if arg == "check" or arg == "poll" then ns.StartRoleCheck() else ns.ToggleRaidCheck() end
+    elseif cmd == "check" then
+        ns.ToggleRaidCheck()
     elseif cmd == "bar" then
         ns.ToggleRaidBar()
     elseif cmd == "settings" or cmd == "options" then
