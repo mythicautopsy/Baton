@@ -224,6 +224,16 @@ local function Refresh()
 end
 ns.RefreshRaidCheck = Refresh
 
+-- Tanks, healers, damage and no role, for the raid bar's tooltip
+function ns.RoleCounts()
+    local t, h, d, none = 0, 0, 0, 0
+    for _, m in ipairs(Members()) do
+        if m.role == "TANK" then t = t + 1 elseif m.role == "HEALER" then h = h + 1
+        elseif m.role == "DAMAGER" then d = d + 1 else none = none + 1 end
+    end
+    return t, h, d, none
+end
+
 local function Create()
     win = Skin.Window("BatonRaidCheck", 340, 220, "Raid check")
     for i = #UISpecialFrames, 1, -1 do -- not on the Escape list

@@ -665,7 +665,7 @@ function ns.RefreshMLPanel()
     local waiting = not testML and #pendingGive > 0
     if waiting then
         local g = pendingGive[1]
-        panel.wait:SetText(Skin.WARN .. "Waiting:|r " .. (g.link or "item") .. Skin.MUTED .. " → " .. g.name .. "|r"
+        panel.wait:SetText(Skin.WARN .. "Waiting:|r " .. (g.link or "item") .. Skin.MUTED .. " to " .. g.name .. "|r"
             .. (#pendingGive > 1 and (Skin.DIM .. "  +" .. (#pendingGive - 1) .. " more|r") or ""))
     end
     panel.wait:SetShown(waiting)

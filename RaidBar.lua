@@ -1,9 +1,11 @@
 -- Baton: raid bar. One small, movable strip for the raid leader:
 --
---   [Ready] [Pull 10] [Loot: ML]         Ready check (right-click: role
---                                        check; both open RaidCheck.lua's
---                                        window), pull countdown (right-
---                                        click for 5 / 10 / 15s), loot method
+--   [Ready] [Roles] [Pull 10] [Break 5]  Ready check, role check (both open
+--                                        RaidCheck.lua's window; right-click
+--                                        either for just the window), pull
+--                                        countdown, break timer (right-click
+--                                        Pull / Break for the length)
+--   (grip: drag to move; right-click: loot method and lock)
 --   (8 target icons)  [x]                click: mark your target (again: clear)
 --   (8 world flares)  [x]                click: place a ground marker; right-
 --                                        click: remove it. Works in combat.
@@ -17,6 +19,7 @@ local Skin = ns.Skin
 
 local BTN = 22
 local bar
+local UpdateLive, UpdateMarkers -- defined further down; the bar's OnUpdate calls them
 local pending -- visibility change waiting for the end of combat
 
 -- World markers 1-8 and the raid icon that matches each colour
@@ -68,6 +71,74 @@ local function Pull()
     end
     OnPullStart(secs)
     ns.RefreshRaidBar()
+end
+
+------------------------------------------------------------------------
+-- Break timer: a raid warning at the start, one minute before the end and
+-- at the end, and a countdown on the bar. Other leaders with Baton see the
+-- countdown too (addon message); everyone else gets the raid warnings.
+------------------------------------------------------------------------
+local brk = { ends = 0, total = 0, mine = false, warned = false }
+local PREFIX = "BatonBar"
+if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIX) end
+
+local function Announce(text)
+    local channel = IsInRaid() and ((UnitIsGroupLeader("player") or UnitIsGroupAssistant("player")) and "RAID_WARNING" or "RAID")
+        or (IsInGroup() and "PARTY") or nil
+    if channel then pcall(SendChatMessage, text, channel) else print(ns.CHAT .. text) end
+end
+
+local function Tell(msg)
+    if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) or not IsInGroup() then return end
+    pcall(C_ChatInfo.SendAddonMessage, PREFIX, msg, IsInRaid() and "RAID" or "PARTY")
+end
+
+local function BackAt(secs)
+    if not GetGameTime then return "" end
+    local h, m = GetGameTime()
+    if type(h) ~= "number" or type(m) ~= "number" or ns.IsSecret(h) then return "" end
+    local total = (h * 60 + m + math.ceil(secs / 60)) % (24 * 60)
+    return (" Back at %02d:%02d server time."):format(math.floor(total / 60), total % 60)
+end
+
+local function OnBreakStart(secs, mine)
+    secs = tonumber(secs)
+    if not secs or secs <= 0 then brk.ends = 0 return end
+    brk.total, brk.ends, brk.mine, brk.warned = secs, GetTime() + secs, mine and true or false, false
+end
+
+local function Break()
+    if GetTime() < brk.ends then
+        -- Running: cancel it
+        brk.ends = 0
+        if brk.mine then Announce("Break cancelled.") end
+        Tell("BREAK:0")
+        ns.RefreshRaidBar()
+        return
+    end
+    local mins = tonumber(ns.db.breakMinutes) or 5
+    local secs = mins * 60
+    OnBreakStart(secs, true)
+    Announce("Break: " .. mins .. (mins == 1 and " minute." or " minutes.") .. BackAt(secs))
+    Tell("BREAK:" .. secs)
+    ns.RefreshRaidBar()
+end
+ns.StartBreak = Break
+
+-- The break's reminders, from whoever started it
+local function BreakTick(left)
+    if not brk.mine then return end
+    if not brk.warned and brk.total > 90 and left <= 60 then
+        brk.warned = true
+        Announce("Break: 1 minute left.")
+    end
+end
+
+local function BreakOver()
+    local mine = brk.mine
+    brk.ends, brk.mine = 0, false
+    if mine then Announce("Break's over, back to it!") end
+    if PlaySound and SOUNDKIT and SOUNDKIT.READY_CHECK then pcall(PlaySound, SOUNDKIT.READY_CHECK, "Master") end
 end
 
 ------------------------------------------------------------------------
@@ -142,23 +213,42 @@ local function SetThreshold(q)
     if SetLootThreshold then pcall(SetLootThreshold, q) end
 end
 
--- Master loot (you) with your threshold, or back to group loot
-local function ToggleLoot()
+-- Master loot (you) from a threshold, or group loot. Only the leader can.
+local function CanSetLoot()
     if IsInRaid() and not UnitIsGroupLeader("player") then
         print(ns.CHAT .. "only the raid leader can change the loot method.")
-        return
+        return false
     end
+    if not IsInGroup() then print(ns.CHAT .. "you're not in a group.") return false end
+    return true
+end
+
+local function SetMaster(q)
+    if not CanSetLoot() then return end
+    q = q or tonumber(ns.db.mlThreshold) or 4
+    ns.db.mlThreshold = q
     local me = UnitName("player")
     if LootMethod() == "master" then
-        if SetLootMethod then pcall(SetLootMethod, "group")
-        elseif C_PartyInfo and C_PartyInfo.SetLootMethod then pcall(C_PartyInfo.SetLootMethod, 3) end
+        SetThreshold(q)
     else
         if SetLootMethod then pcall(SetLootMethod, "master", me)
         elseif C_PartyInfo and C_PartyInfo.SetLootMethod then pcall(C_PartyInfo.SetLootMethod, 2, me) end
         -- The threshold can only be set once the method has changed
-        C_Timer.After(1, function() SetThreshold(tonumber(ns.db.mlThreshold) or 4) end)
+        C_Timer.After(1, function() SetThreshold(q) end)
     end
-    C_Timer.After(1.2, function() ns.RefreshRaidBar() end)
+end
+
+local function SetGroup()
+    if not CanSetLoot() then return end
+    if SetLootMethod then pcall(SetLootMethod, "group")
+    elseif C_PartyInfo and C_PartyInfo.SetLootMethod then pcall(C_PartyInfo.SetLootMethod, 3) end
+end
+ns.SetMasterLoot, ns.SetGroupLoot = SetMaster, SetGroup
+
+local function LootText()
+    if LootMethod() ~= "master" then return "group loot" end
+    local q = tonumber(ns.db.mlThreshold) or 4
+    return "master loot, " .. (q == 2 and "green" or QUALITY_NAME[q]:lower()) .. " and up"
 end
 
 -- Target markers are secure buttons too (type "raidtarget"). Setting a
@@ -263,15 +353,27 @@ local function CreateBar()
     handle:RegisterForClicks("RightButtonUp")
     handle:SetScript("OnDragStart", StartMove)
     handle:SetScript("OnDragStop", StopMove)
-    handle:SetScript("OnClick", function()
-        ns.db.raidBarLocked = not ns.db.raidBarLocked
-        print(ns.CHAT .. "raid bar " .. (ns.db.raidBarLocked and "locked in place." or "unlocked: drag the dots to move it."))
-        ns.RefreshRaidBar()
+    -- Right-click: loot method, and lock the bar
+    handle:SetScript("OnClick", function(self)
+        local isML = LootMethod() == "master"
+        local q = tonumber(ns.db.mlThreshold) or 4
+        local function Now(on) return on and "  |cff5bd68a(now)|r" or "" end
+        Skin.Menu(self, {
+            { text = "Group loot" .. Now(not isML), fn = SetGroup },
+            { text = "Master loot: epic and up" .. Now(isML and q == 4), fn = function() SetMaster(4) end },
+            { text = "Master loot: rare and up" .. Now(isML and q == 3), fn = function() SetMaster(3) end },
+            { text = "Master loot: green and up" .. Now(isML and q == 2), fn = function() SetMaster(2) end },
+            { text = ns.db.raidBarLocked and "Unlock the bar" or "Lock the bar in place", fn = function()
+                ns.db.raidBarLocked = not ns.db.raidBarLocked
+                ns.RefreshRaidBar()
+            end },
+        })
     end)
     handle:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:AddLine("Raid bar", 1, 1, 1)
-        GameTooltip:AddLine(ns.db.raidBarLocked and "Locked. Right-click to unlock." or "Drag here to move it. Right-click to lock it in place.", 0.8, 0.8, 0.8, true)
+        GameTooltip:AddLine("Loot: " .. LootText(), 0.8, 0.8, 0.8)
+        GameTooltip:AddLine((ns.db.raidBarLocked and "Locked." or "Drag here to move it.") .. " Right-click: loot method, lock.", 0.8, 0.8, 0.8, true)
         GameTooltip:Show()
     end)
     handle:SetScript("OnLeave", GameTooltip_Hide)
@@ -293,12 +395,14 @@ local function CreateBar()
     RowLabel("Target", 1)
     RowLabel("Ground", 2)
 
-    -- Row 1: Ready, Pull, Loot
+    -- Row 1: Ready, Roles, Pull, Break
     local rowW = 9 * BTN + 8 * gap
-    local readyW, pullW = 68, 58
-    -- Click: ready check (or show it, if one is running). Right-click: role check.
+    local readyW = math.floor((rowW - 3 * gap) / 4)
+    local pullW = readyW
+    local lastW = rowW - 3 * gap - 3 * readyW
+    -- Click: ready check (or show it, if one is running). Right-click: the window.
     bar.ready = TextButton("Ready", readyW, function(_, button)
-        if button == "RightButton" then ns.StartRoleCheck() else ns.StartReadyCheck() end
+        if button == "RightButton" then ns.ToggleRaidCheck() else ns.StartReadyCheck() end
     end)
     bar.ready:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     AddFill(bar.ready)
@@ -317,7 +421,7 @@ local function CreateBar()
         else
             GameTooltip:AddLine("Ask the group if everyone is ready. A window shows each player's answer and role.", 0.8, 0.8, 0.8, true)
         end
-        GameTooltip:AddLine("Right-click: role check", 0.8, 0.8, 0.8)
+        GameTooltip:AddLine("Right-click: open the raid check window", 0.6, 0.6, 0.6)
         GameTooltip:Show()
     end)
     bar.ready:HookScript("OnLeave", GameTooltip_Hide)
@@ -347,32 +451,53 @@ local function CreateBar()
     end)
     bar.pull:HookScript("OnLeave", GameTooltip_Hide)
     bar.pull:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    bar.pull:SetPoint("LEFT", bar.ready, "RIGHT", gap, 0)
-    bar.loot = TextButton("Loot", rowW - readyW - pullW - 2 * gap, function(_, button)
+    bar.pull:SetPoint("LEFT", bar.roles, "RIGHT", gap, 0)
+
+    -- Break: a break timer with raid warnings
+    bar.brk = TextButton("Break", lastW, function(_, button)
         if button == "RightButton" then
             local items = {}
-            for _, q in ipairs({ 2, 3, 4 }) do
-                items[#items + 1] = { text = "Threshold: " .. QUALITY_NAME[q] .. (((tonumber(ns.db.mlThreshold) or 4) == q) and "  (current)" or ""),
-                    fn = function() SetThreshold(q) ns.RefreshRaidBar() end }
+            for _, m in ipairs({ 5, 10, 15 }) do
+                items[#items + 1] = { text = m .. " minutes" .. ((tonumber(ns.db.breakMinutes) or 5) == m and "  (current)" or ""),
+                    fn = function() ns.db.breakMinutes = m ns.RefreshRaidBar() end }
             end
-            Skin.Menu(bar.loot, items)
+            Skin.Menu(bar.brk, items)
         else
-            ToggleLoot()
+            Break()
         end
     end)
-    bar.loot:HookScript("OnEnter", function(self)
-        local isML = LootMethod() == "master"
-        local q = QUALITY_NAME[tonumber(ns.db.mlThreshold) or 4] or "Epic"
+    AddFill(bar.brk)
+    bar.brk:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    bar.brk:HookScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:AddLine("Loot method: " .. (isML and "master loot" or "group loot"), 1, 1, 1)
-        GameTooltip:AddLine(isML and "Click to switch back to group loot."
-            or ("Click to switch to master loot (you), threshold " .. q .. "."), 0.8, 0.8, 0.8, true)
-        GameTooltip:AddLine("Right-click to choose the threshold.", 0.6, 0.6, 0.6, true)
+        GameTooltip:AddLine("Break timer", 1, 1, 1)
+        if GetTime() < brk.ends then
+            GameTooltip:AddLine("On a break. Click to end it early.", 0.8, 0.8, 0.8, true)
+        else
+            GameTooltip:AddLine("Starts a " .. (tonumber(ns.db.breakMinutes) or 5) .. " minute break: a raid warning now, one a minute before the end, and one when it's over. Right-click to choose 5, 10 or 15 minutes.", 0.8, 0.8, 0.8, true)
+        end
         GameTooltip:Show()
     end)
-    bar.loot:HookScript("OnLeave", GameTooltip_Hide)
-    bar.loot:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    bar.loot:SetPoint("LEFT", bar.pull, "RIGHT", gap, 0)
+    bar.brk:HookScript("OnLeave", GameTooltip_Hide)
+    bar.brk:SetPoint("LEFT", bar.pull, "RIGHT", gap, 0)
+    -- Roles: a role check of its own
+    bar.roles = TextButton("Roles", readyW, function(_, button)
+        if button == "RightButton" then ns.ToggleRaidCheck() else ns.StartRoleCheck() end
+    end)
+    bar.roles:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    bar.roles:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Role check", 1, 1, 1)
+        if ns.RoleCounts then
+            local t, h, d, none = ns.RoleCounts()
+            GameTooltip:AddLine(t .. " tanks · " .. h .. " healers · " .. d .. " damage" .. (none > 0 and (" · |cffe6a56e" .. none .. " no role|r") or ""), 0.8, 0.8, 0.8)
+        end
+        GameTooltip:AddLine("Asks everyone to pick tank, healer or damage. Right-click: open the raid check window.", 0.8, 0.8, 0.8, true)
+        GameTooltip:Show()
+    end)
+    bar.roles:HookScript("OnLeave", GameTooltip_Hide)
+    bar.roles:SetPoint("LEFT", bar.ready, "RIGHT", gap, 0)
+
 
     -- Row 2: target markers
     bar.targets = {}
@@ -413,7 +538,9 @@ local function CreateBar()
         base:SetPoint("BOTTOMLEFT", 2, 1)
         base:SetPoint("BOTTOMRIGHT", -2, 1)
         base:SetHeight(2)
-        base:SetColorTexture(Skin.C.accent[1], Skin.C.accent[2], Skin.C.accent[3], 0.9)
+        base:SetColorTexture(Skin.C.accent[1], Skin.C.accent[2], Skin.C.accent[3], 1)
+        base:SetAlpha(0.45)
+        b.base = base
         b:SetAttribute("type1", "worldmarker")
         b:SetAttribute("marker1", i)
         b:SetAttribute("action1", "set")
@@ -450,13 +577,15 @@ local function CreateBar()
     clearW:SetPoint("TOPLEFT", left + 8 * (BTN + gap), -(pad + 2 * (BTN + gap)))
 
     bar:SetSize(width, pad * 2 + 3 * BTN + 2 * gap)
-    local acc = 0
+    local acc, mk = 0, 0
     bar:SetScript("OnUpdate", function(_, dt)
-        acc = acc + dt
+        acc, mk = acc + dt, mk + dt
+        if mk >= 0.5 then mk = 0 pcall(UpdateMarkers) end -- the game has no event for ground markers
         if acc < 0.1 then return end
         acc = 0
         local now = GetTime()
-        if rc.active or now < rc.showUntil + 0.2 or now < pullEnds + 0.2 or now < rc.pullHint + 0.2 or bar.pull.hinted then
+        if rc.active or now < rc.showUntil + 0.2 or now < pullEnds + 0.2 or now < rc.pullHint + 0.2 or bar.pull.hinted
+            or brk.ends > 0 then
             pcall(UpdateLive)
         end
     end)
@@ -467,7 +596,7 @@ end
 -- Showing and refreshing
 ------------------------------------------------------------------------
 -- Ready and Pull texts and fills, refreshed while something is running
-local function UpdateLive()
+UpdateLive = function()
     if not bar then return end
     local now = GetTime()
     -- Ready
@@ -480,10 +609,10 @@ local function UpdateLive()
     elseif now < rc.showUntil then
         local n = #(rc.notReady or {})
         if n == 0 then
-            bar.ready:SetText("|cff5bd68aAll ready|r")
+            bar.ready:SetText("|cff5bd68aReady|r")
             SetFill(bar.ready, 1, 0.36, 0.84, 0.54, 0.18)
         else
-            bar.ready:SetText("|cffe06c5c" .. n .. " not ready|r")
+            bar.ready:SetText("|cffe06c5c" .. (rc.ready or 0) .. "/" .. (rc.count or 0) .. "|r")
             SetFill(bar.ready, 1, 0.88, 0.42, 0.36, 0.18)
         end
     else
@@ -503,6 +632,21 @@ local function UpdateLive()
         bar.pull:SetText("Pull " .. secs)
         SetFill(bar.pull, 0)
     end
+    -- Break
+    local bl = brk.ends - now
+    if brk.ends > 0 and bl <= 0 then
+        BreakOver()
+        bl = 0
+    end
+    if bl > 0 then
+        BreakTick(bl)
+        local m, sec = math.floor(math.ceil(bl) / 60), math.ceil(bl) % 60
+        bar.brk:SetText((bl <= 30 and "|cffe06c5c" or "") .. ("%d:%02d"):format(m, sec) .. (bl <= 30 and "|r" or ""))
+        SetFill(bar.brk, brk.total > 0 and bl / brk.total or 0, 0.36, 0.6, 0.9, 0.3)
+    else
+        bar.brk:SetText("Break " .. (tonumber(ns.db.breakMinutes) or 5))
+        SetFill(bar.brk, 0)
+    end
     -- Everyone ready: a gold edge on Pull for a few seconds
     if now < rc.pullHint and left <= 0 then
         bar.pull:SetBackdropBorderColor(Skin.C.accent[1], Skin.C.accent[2], Skin.C.accent[3], 1)
@@ -513,15 +657,41 @@ local function UpdateLive()
     end
 end
 
+-- Which markers are in use: the icon on your target gets a gold edge, and
+-- ground markers already placed get a gold edge and a brighter base line.
+-- (Only colours change, which is allowed on secure buttons in combat.)
+local function SetEdge(b, on)
+    local c = on and Skin.C.accent or Skin.C.border
+    b:SetBackdropBorderColor(c[1], c[2], c[3], 1)
+end
+
+UpdateMarkers = function()
+    if not bar then return end
+    local cur = UnitExists("target") and ns.SafeCall(GetRaidTargetIndex, "target") or nil
+    if ns.IsSecret(cur) then cur = nil end
+    for i, b in pairs(bar.targets) do SetEdge(b, cur == i) end
+    for i, b in pairs(bar.world) do
+        local on = IsRaidMarkerActive and ns.SafeCall(IsRaidMarkerActive, i) or false
+        if ns.IsSecret(on) then on = false end
+        on = on and true or false
+        if b.placed ~= on then
+            b.placed = on
+            SetEdge(b, on)
+            b.base:SetHeight(on and 3 or 2)
+            b.base:SetAlpha(on and 1 or 0.45)
+        end
+    end
+end
+ns.UpdateRaidMarkers = UpdateMarkers
+
 function ns.RefreshRaidBar()
     if not bar then return end
     UpdateLive()
-    local m = LootMethod()
-    local isML = m == "master"
-    local q = QUALITY_NAME[tonumber(ns.db.mlThreshold) or 4] or "Epic"
-    bar.loot:SetText(isML and ("Master · " .. (q == "Uncommon" and "Green" or q)) or "Group loot")
-    local a = ns.db.raidBarLocked and 0.25 or 0.8
-    for _, d in ipairs(bar.grip) do d:SetColorTexture(Skin.C.accent[1], Skin.C.accent[2], Skin.C.accent[3], a) end
+    UpdateMarkers()
+    -- The grip shows the loot method: gold dots for master loot, grey for group loot
+    local c = LootMethod() == "master" and Skin.C.accent or Skin.C.muted
+    local a = ns.db.raidBarLocked and 0.45 or 0.95
+    for _, d in ipairs(bar.grip) do d:SetColorTexture(c[1], c[2], c[3], a) end
 end
 
 -- Show in a group when you can lead; hide otherwise. Only out of combat.
@@ -551,10 +721,11 @@ end
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_LOGIN", "GROUP_ROSTER_UPDATE", "PARTY_LEADER_CHANGED", "PLAYER_REGEN_ENABLED" }) do ev:RegisterEvent(e) end
 for _, e in ipairs({ "PARTY_LOOT_METHOD_CHANGED", "READY_CHECK", "READY_CHECK_CONFIRM", "READY_CHECK_FINISHED",
-    "START_PLAYER_COUNTDOWN", "CANCEL_PLAYER_COUNTDOWN", "START_TIMER" }) do
+    "START_PLAYER_COUNTDOWN", "CANCEL_PLAYER_COUNTDOWN", "START_TIMER", "CHAT_MSG_ADDON",
+    "PLAYER_TARGET_CHANGED", "RAID_TARGET_UPDATE" }) do
     pcall(ev.RegisterEvent, ev, e)
 end
-ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
+ev:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
     if event == "READY_CHECK" then
         OnReadyCheckStart(a2)
         ns.RefreshRaidBar()
@@ -577,6 +748,18 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
     elseif event == "CANCEL_PLAYER_COUNTDOWN" then
         pullEnds = 0
         ns.RefreshRaidBar()
+    elseif event == "CHAT_MSG_ADDON" then
+        if a1 == PREFIX and type(a2) == "string" and not ns.IsSecret(a2) then
+            local secs = tonumber(a2:match("^BREAK:(%d+)$"))
+            local me = UnitName("player")
+            local from = type(a4) == "string" and not ns.IsSecret(a4) and a4:gsub("%-.*$", "") or nil
+            if secs and from ~= me then
+                if secs > 0 then OnBreakStart(secs, false) else brk.ends = 0 end
+                ns.RefreshRaidBar()
+            end
+        end
+    elseif event == "PLAYER_TARGET_CHANGED" or event == "RAID_TARGET_UPDATE" then
+        pcall(UpdateMarkers)
     elseif event == "PARTY_LOOT_METHOD_CHANGED" then
         ns.RefreshRaidBar()
     elseif event == "PLAYER_REGEN_ENABLED" then

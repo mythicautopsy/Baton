@@ -241,6 +241,114 @@ function ns.PlayerSummary()
 end
 
 ------------------------------------------------------------------------
+-- Players: attendance and loot across raid nights (tests left out).
+-- instance: only nights in that raid (nil = all). Returns the list, and the
+-- raids that were counted: { name, class, key, attended, items, epics, ms,
+-- os, de, plus, since (raids attended since the last item; nil = never),
+-- lastSeen, perInstance = { [instance] = attended } }
+------------------------------------------------------------------------
+local function Nights(instance)
+    local list = {}
+    for _, raid in pairs(ns.db.raids) do
+        if not raid.test and (not instance or raid.instance == instance) then list[#list + 1] = raid end
+    end
+    table.sort(list, function(a, b) return (a.started or 0) < (b.started or 0) end)
+    return list
+end
+
+-- The roster key for whoever is named in a loot line
+local function KeyFor(raid, name)
+    local pl = ns.RaidPlayerFor(raid, name)
+    return ns.NameKey(pl and pl.name or name), pl
+end
+
+function ns.PlayerStats(instance)
+    local nights = Nights(instance)
+    local byKey = {}
+    local function Get(key, name, class)
+        local s = byKey[key]
+        if not s then
+            s = { key = key, name = name, attended = 0, items = 0, epics = 0, ms = 0, os = 0, de = 0, plus = 0,
+                perInstance = {}, raids = {} }
+            byKey[key] = s
+        end
+        if class and not s.class then s.class = class end
+        return s
+    end
+    for n, raid in ipairs(nights) do
+        for key, pl in pairs(raid.players or {}) do
+            local s = Get(key, pl.name, pl.class)
+            s.attended = s.attended + 1
+            s.raids[#s.raids + 1] = n
+            s.lastSeen = raid.started
+            s.perInstance[raid.instance] = (s.perInstance[raid.instance] or 0) + 1
+        end
+        for _, l in ipairs(raid.loot or {}) do
+            if not l.allPassed and l.player then
+                local key, pl = KeyFor(raid, l.player)
+                if key then
+                    local s = Get(key, pl and pl.name or l.player, pl and pl.class)
+                    if l.rollType == "DE" then
+                        s.de = s.de + 1
+                    else
+                        s.items = s.items + 1
+                        if (l.quality or 4) >= 4 then s.epics = s.epics + 1 end
+                        if l.rollType == "MS" then s.ms = s.ms + 1 elseif l.rollType == "OS" then s.os = s.os + 1 end
+                        if ns.CountsPlusOne and ns.CountsPlusOne(l) then s.plus = s.plus + 1 end
+                        s.lastItemNight = n
+                    end
+                end
+            end
+        end
+    end
+    local out = {}
+    for _, s in pairs(byKey) do
+        if s.attended > 0 or s.items > 0 then
+            if s.lastItemNight then
+                s.since = 0
+                for _, n in ipairs(s.raids) do if n > s.lastItemNight then s.since = s.since + 1 end end
+            end
+            out[#out + 1] = s
+        end
+    end
+    return out, nights
+end
+
+-- The raids recorded, by name, with how many nights each
+function ns.RaidInstances()
+    local counts, order = {}, {}
+    for _, raid in ipairs(Nights()) do
+        if raid.instance then
+            if not counts[raid.instance] then order[#order + 1] = raid.instance end
+            counts[raid.instance] = (counts[raid.instance] or 0) + 1
+        end
+    end
+    return order, counts
+end
+
+-- One player's loot and lost rolls, newest first
+function ns.PlayerHistory(key, instance)
+    local items, lost = {}, {}
+    local nights = Nights(instance)
+    for i = #nights, 1, -1 do
+        local raid = nights[i]
+        for _, l in ipairs(raid.loot or {}) do
+            if not l.allPassed and l.player and KeyFor(raid, l.player) == key then
+                items[#items + 1] = { entry = l, raid = raid }
+            elseif l.rolls then
+                for _, r in ipairs(l.rolls) do
+                    if r.player and r.choice ~= "Pass" and r.roll and KeyFor(raid, r.player) == key then
+                        lost[#lost + 1] = { entry = l, raid = raid, roll = r }
+                        break
+                    end
+                end
+            end
+        end
+    end
+    return items, lost
+end
+
+------------------------------------------------------------------------
 -- Data export (one raid). Semicolon-separated, because "|" has a special
 -- meaning in WoW text boxes.
 ------------------------------------------------------------------------

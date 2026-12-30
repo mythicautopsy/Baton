@@ -144,7 +144,9 @@ local HELP = {
     "/baton card - loot card of the latest night, to screenshot for Discord",
     "/baton bar - raid bar on/off (ready check, pull, loot method, target and ground markers)",
     "/baton ready - ready check, with a window of everyone's answer and role",
-    "/baton roles - that window on its own; /baton roles check - a role check",
+    "/baton roles - the raid check window; /baton roles check - a role check",
+    "/baton break [minutes] - start a break timer (again: end it)",
+    "/baton ml [epic|rare|green] - master loot (you); /baton group - group loot",
     "/baton test - Test mode: practise a raid roll-off, the roll popup, group loot or master loot",
     "/baton testroll - practice roll-off on your own",
     "/baton de <name> - set the disenchanter (or target them and type /baton de)",
@@ -200,6 +202,15 @@ SlashCmdList.BATON = function(msg)
         if arg == "check" or arg == "poll" then ns.StartRoleCheck() else ns.ToggleRaidCheck() end
     elseif cmd == "check" then
         ns.ToggleRaidCheck()
+    elseif cmd == "ml" or cmd == "master" then
+        local q = ({ epic = 4, rare = 3, blue = 3, green = 2, uncommon = 2 })[arg or ""]
+        ns.SetMasterLoot(q)
+    elseif cmd == "group" then
+        ns.SetGroupLoot()
+    elseif cmd == "break" then
+        local m = tonumber(arg)
+        if m and m > 0 and m <= 60 then ns.db.breakMinutes = math.floor(m) end
+        ns.StartBreak()
     elseif cmd == "bar" then
         ns.ToggleRaidBar()
     elseif cmd == "settings" or cmd == "options" then

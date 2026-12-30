@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.6
+
+- The Players tab is rebuilt and renamed Attendance: attendance for every player (raids attended out of the raids recorded, with a small bar), items, epics, and main and off spec wins. Chips filter by raid (Hyjal, Onyxia, ...), a search box finds a player, and the column headings sort. Click a player for a side panel with their raids per instance, every item they got (date and how they won it; point at an item for its tooltip, shift-click to link it) and the rolls they lost.
+- Raid bar: its own **Roles** button for a role check (hover it for how many tanks, healers and damage you have), and a **Break** timer. Break posts a raid warning with the time you're back, another one a minute before the end and one when it's over, and counts down on the button. Right-click it for 5, 10 or 15 minutes, click again to end it early. Other leaders with Baton see the countdown too. `/baton break 10` works as well.
+- The raid bar's top row is now Ready, Roles, Pull, Break. Right-click Ready or Roles opens the raid check window.
+- The Loot button is gone from the raid bar: right-click the grip dots for group loot or master loot (epic, rare or green and up), and to lock the bar. Hover the dots to see the loot method. `/baton ml rare` and `/baton group` work too.
+- The raid bar shows which markers are in use: the icon on your target has a gold edge, and ground markers already placed have a gold edge and a bright base line. The grip dots are gold under master loot and grey under group loot.
+- Fixed: the raid bar's ready check, pull and break countdowns only moved when something else happened; they now count down smoothly.
+
 ## 1.0.5
 
 - New raid check window: opens with each ready check you can lead and lists everyone by raid group with their role and their answer, plus how many tanks, healers and damage you have. Closes itself a few seconds after everyone is ready. `/baton ready`, `/baton roles`.

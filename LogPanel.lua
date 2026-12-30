@@ -172,12 +172,24 @@ local function DetailRow(i)
     row.icon = Skin.ItemIcon(row, 22)
     row.icon:SetPoint("LEFT", 8, 0)
     row.cols = {}
-    for c = 1, 5 do
+    for c = 1, 7 do
         local fs = Skin.Text(row)
         fs:SetJustifyH(c == 5 and "RIGHT" or "LEFT")
         fs:SetWordWrap(false)
         row.cols[c] = fs
     end
+    -- Players table: a small attendance bar after "6/7"
+    row.att = row:CreateTexture(nil, "ARTWORK")
+    row.att:SetHeight(4)
+    row.att:SetColorTexture(Skin.C.border[1], Skin.C.border[2], Skin.C.border[3], 1)
+    row.attFill = row:CreateTexture(nil, "OVERLAY")
+    row.attFill:SetHeight(4)
+    row.attFill:SetPoint("LEFT", row.att, "LEFT")
+    row.attFill:SetColorTexture(0.36, 0.84, 0.54, 1)
+    row.sel = row:CreateTexture(nil, "BACKGROUND")
+    row.sel:SetAllPoints()
+    row.sel:SetColorTexture(1, 1, 1, 0.06)
+    row.sel:Hide()
     row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     row:SetScript("OnClick", function(self, button)
         if button == "RightButton" then
@@ -204,6 +216,9 @@ end
 -- Column x positions as fractions of the detail width
 local ITEM_COLS = { { 38, 0.44 }, { 0.46, 0.24 }, { 0.71, 0.17 } } -- item, winner, how; time on the right
 local TABLE_COLS = { 0, 0.36, 0.50, 0.66, 0.80 }
+-- Players: player, raids, items, epics, MS · OS
+local PLAYER_COLS = { 0, 0.36, 0.58, 0.71, 0.84 }
+hp.PLAYER_COLS = PLAYER_COLS
 
 local function Place(fs, row, x, w)
     fs:ClearAllPoints()
@@ -215,8 +230,11 @@ end
 local function SetRow(i, kind, texts, opts)
     local row = DetailRow(i)
     local W = hp.detailContent:GetWidth()
-    for c = 1, 5 do row.cols[c]:SetText(texts[c] or "") row.cols[c]:Hide() end
+    for c = 1, 7 do row.cols[c]:SetText(texts[c] or "") row.cols[c]:Hide() end
     row.icon:Hide()
+    row.att:Hide()
+    row.attFill:Hide()
+    row.sel:SetShown(opts and opts.selected or false)
     row.line:SetShown(kind == "heading")
     row.hl:SetShown(kind == "item" or (opts and opts.onClick ~= nil))
     if kind == "item" then
@@ -229,6 +247,23 @@ local function SetRow(i, kind, texts, opts)
         row.cols[5]:SetPoint("RIGHT", row, "RIGHT", -10, 0)
         row.cols[5]:SetWidth(60)
         row.cols[5]:Show()
+    elseif kind == "player" or kind == "pheader" then
+        for c = 1, #PLAYER_COLS do
+            local x = W * PLAYER_COLS[c] + 10
+            local nx = PLAYER_COLS[c + 1] and (W * PLAYER_COLS[c + 1] + 10) or W
+            Place(row.cols[c], row, x, nx - x - 6)
+            row.cols[c]:SetJustifyH("LEFT")
+        end
+        if kind == "player" and opts and opts.att then
+            local x = W * PLAYER_COLS[2] + 10 + 40
+            local w = math.max(10, math.min(70, W * (PLAYER_COLS[3] - PLAYER_COLS[2]) - 56))
+            row.att:ClearAllPoints()
+            row.att:SetPoint("LEFT", row, "LEFT", x, 0)
+            row.att:SetWidth(w)
+            row.attFill:SetWidth(math.max(1, w * math.min(1, opts.att)))
+            row.att:Show()
+            row.attFill:Show()
+        end
     elseif kind == "table" then
         for c = 1, 5 do
             local x = W * TABLE_COLS[c] + 10
@@ -242,6 +277,7 @@ local function SetRow(i, kind, texts, opts)
     end
     row.onClick = opts and opts.onClick
     row.onRightClick = opts and opts.onRightClick
+    row.kind = kind
     row.tip = opts and opts.tip
     row.itemID = kind == "item" and opts.itemID or nil
     row:Show()
@@ -410,20 +446,224 @@ end
 ------------------------------------------------------------------------
 -- Players across every raid
 ------------------------------------------------------------------------
-local function RefreshPlayers()
-    hp.title:SetText("All players")
-    hp.subtitle:SetText(Skin.MUTED .. "Items won across every raid night (practice rolls left out)|r")
-    hp.plus:SetText("")
-    local i = 1
-    SetRow(i, "table", { Skin.MUTED .. "PLAYER|r", Skin.MUTED .. "EPICS|r", Skin.MUTED .. "MAIN SPEC|r",
-        Skin.MUTED .. "OFF SPEC|r", Skin.MUTED .. "DE · NIGHTS|r" })
-    for _, s in ipairs(ns.PlayerSummary()) do
-        i = i + 1
-        SetRow(i, "table", { ns.ColorName(s.name, s.class), tostring(s.epics), Skin.GOOD .. s.ms .. "|r",
-            Skin.INFO .. s.os .. "|r", string.format("%d · %d", s.de, s.nights) })
+-- Sorting: which column, and which way
+local SORTS = {
+    { key = "name", label = "PLAYER", asc = true },
+    { key = "attended", label = "RAIDS" },
+    { key = "items", label = "ITEMS" },
+    { key = "epics", label = "EPICS" },
+    { key = "ms", label = "MS · OS" },
+}
+hp.pSort, hp.pDesc = 2, true
+
+local function ShortDate(t) return t and date("%a %d %b", t) or "?" end
+
+-- The right-hand panel: one player's raids, items and lost rolls. Each item
+-- is its own line, so pointing at it shows the item's tooltip.
+local function SideLine(n)
+    local P = hp.pside
+    if P.lines[n] then return P.lines[n] end
+    local b = CreateFrame("Button", nil, P.sc)
+    b:SetPoint("LEFT", P.sc, "LEFT", 4, 0)
+    b:SetPoint("RIGHT", P.sc, "RIGHT", 0, 0)
+    b.top = Skin.Text(b, Skin.FontSmall)
+    b.top:SetPoint("TOPLEFT", 0, -1)
+    b.top:SetPoint("RIGHT", 0, 0)
+    b.top:SetJustifyH("LEFT")
+    b.top:SetWordWrap(false)
+    b.sub = Skin.Text(b, Skin.FontSmall)
+    b.sub:SetPoint("TOPLEFT", b.top, "BOTTOMLEFT", 10, -2)
+    b.sub:SetPoint("RIGHT", 0, 0)
+    b.sub:SetJustifyH("LEFT")
+    b.sub:SetWordWrap(false)
+    b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+    b.hl:SetAllPoints()
+    b.hl:SetColorTexture(1, 1, 1, 0.05)
+    b:SetScript("OnEnter", function(self)
+        if not self.itemID then return end
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        pcall(GameTooltip.SetItemByID, GameTooltip, self.itemID)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", GameTooltip_Hide)
+    b:SetScript("OnClick", function(self)
+        -- shift-click: link it in chat
+        if self.itemID and IsModifiedClick and IsModifiedClick("CHATLINK") and ChatEdit_InsertLink then
+            local _, link = pcall(GetItemInfo, self.itemID)
+            if type(link) == "string" then ChatEdit_InsertLink(link) end
+        end
+    end)
+    P.lines[n] = b
+    return b
+end
+
+local function LayoutSide(entries)
+    local P = hp.pside
+    local y = 0
+    for n, e in ipairs(entries) do
+        local b = SideLine(n)
+        local h = e.gap and 10 or (e.sub and 30 or 15)
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", P.sc, "TOPLEFT", 4, -y)
+        b:SetPoint("RIGHT", P.sc, "RIGHT", 0, 0)
+        b:SetHeight(h)
+        b.top:SetText(e.text or "")
+        b.sub:SetText(e.sub or "")
+        b.sub:SetShown(e.sub ~= nil)
+        b.itemID = e.itemID
+        b.hl:SetShown(e.itemID ~= nil)
+        b:Show()
+        y = y + h
     end
-    if i == 1 then i = i + 1; SetRow(i, "text", { Skin.DIM .. "No loot recorded yet.|r" }) end
+    for n = #entries + 1, #P.lines do P.lines[n]:Hide() end
+    P.sc:SetHeight(math.max(1, y + 6))
+end
+
+local function RefreshPlayerSide(stats, nights)
+    local P = hp.pside
+    local sel
+    for _, s in ipairs(stats) do if s.key == hp.pSel then sel = s end end
+    if not sel then
+        P.name:SetText(Skin.MUTED .. "Click a player|r")
+        P.sub:SetText(Skin.DIM .. "to see their raids, every item they got and the rolls they lost.|r")
+        LayoutSide({})
+        return
+    end
+    P.name:SetText(ns.ColorName(sel.name, sel.class))
+    local cls = sel.class and LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[sel.class]
+    P.sub:SetText(Skin.MUTED .. (cls and cls .. " · " or "") .. sel.attended .. " of " .. #nights .. " raids"
+        .. (sel.lastSeen and (" · last seen " .. ShortDate(sel.lastSeen)) or "") .. "|r")
+    local e = {}
+    local function Head(t)
+        if #e > 0 then e[#e + 1] = { gap = true } end
+        e[#e + 1] = { text = Skin.MUTED .. t .. "|r" }
+    end
+    local order, counts = ns.RaidInstances()
+    Head("RAIDS")
+    for _, inst in ipairs(order) do
+        if not hp.pInst or hp.pInst == inst then
+            e[#e + 1] = { text = inst .. " " .. Skin.MUTED .. (sel.perInstance[inst] or 0) .. "/" .. counts[inst] .. "|r" }
+        end
+    end
+    local items, lost = ns.PlayerHistory(sel.key, hp.pInst)
+    Head("ITEMS (" .. #items .. ")")
+    if #items == 0 then
+        e[#e + 1] = { text = Skin.WARN .. "Nothing yet, in " .. sel.attended .. (sel.attended == 1 and " raid." or " raids.") .. "|r" }
+    end
+    for _, h in ipairs(items) do
+        local l = h.entry
+        local how = l.rollType == "DE" and "disenchanted" or l.rollType or (l.winRoll and l.winRoll.choice) or (l.assigned and "given") or ""
+        e[#e + 1] = { text = "|cff" .. (QCOLOR[l.quality or 4] or "ffffff") .. (l.itemName or "?") .. "|r"
+            .. ((l.count or 1) > 1 and (Skin.MUTED .. " ×" .. l.count .. "|r") or ""),
+            sub = Skin.MUTED .. ShortDate(h.raid.started) .. (how ~= "" and (" · " .. how) or "") .. "|r", itemID = l.itemID }
+    end
+    if #lost > 0 then
+        Head("ROLLED BUT LOST (" .. #lost .. ")")
+        for _, h in ipairs(lost) do
+            local l = h.entry
+            e[#e + 1] = { text = "|cff" .. (QCOLOR[l.quality or 4] or "ffffff") .. (l.itemName or "?") .. "|r",
+                sub = Skin.MUTED .. (h.roll.choice or "") .. " " .. (h.roll.roll or "") .. " · " .. ShortDate(h.raid.started)
+                    .. " · won by " .. (l.player or "?") .. "|r", itemID = l.itemID }
+        end
+    end
+    LayoutSide(e)
+end
+
+local function RefreshPlayers()
+    local stats, nights = ns.PlayerStats(hp.pInst)
+    hp.title:SetText("Attendance")
+    hp.subtitle:SetText(Skin.MUTED .. #stats .. " players across " .. #nights .. (#nights == 1 and " raid" or " raids")
+        .. (hp.pInst and (" of " .. hp.pInst) or "") .. ". Click a column to sort, a player for their loot.|r")
+    hp.plus:SetText("")
+
+    -- search
+    local q = hp.psearch and (hp.psearch:GetText() or ""):lower() or ""
+    if q ~= "" then
+        local keep = {}
+        for _, st in ipairs(stats) do if st.name:lower():find(q, 1, true) then keep[#keep + 1] = st end end
+        stats = keep
+    end
+    -- sort
+    local col = SORTS[hp.pSort] or SORTS[2]
+    table.sort(stats, function(a, b)
+        local x, y
+        if col.key == "name" then x, y = a.name:lower(), b.name:lower()
+        elseif col.key == "ms" then x, y = a.ms * 1000 + a.os, b.ms * 1000 + b.os
+        else x, y = a[col.key] or 0, b[col.key] or 0 end
+        if x ~= y then
+            if hp.pDesc then return x > y else return x < y end
+        end
+        return a.name:lower() < b.name:lower()
+    end)
+
+    local heads = {}
+    for c, sdef in ipairs(SORTS) do
+        heads[c] = (c == hp.pSort and Skin.ACCENT or Skin.MUTED) .. sdef.label .. (c == hp.pSort and (hp.pDesc and " |TInterface\\Buttons\\Arrow-Down-Up:12:12:0:-3|t" or " |TInterface\\Buttons\\Arrow-Up-Up:12:12:0:2|t") or "") .. "|r"
+    end
+    local i = 1
+    SetRow(i, "pheader", heads, { onClick = function()
+        local row = hp.rows[1]
+        local x = GetCursorPosition() / (row:GetEffectiveScale() or 1) - (row:GetLeft() or 0)
+        local W = hp.detailContent:GetWidth()
+        local c = 1
+        for k = #PLAYER_COLS, 1, -1 do if x >= W * PLAYER_COLS[k] then c = k break end end
+        if hp.pSort == c then hp.pDesc = not hp.pDesc else hp.pSort, hp.pDesc = c, not SORTS[c].asc end
+        Refresh()
+    end })
+    local total = #nights
+    for _, st in ipairs(stats) do
+        i = i + 1
+        local ms = (st.ms + st.os == 0) and (Skin.DIM .. "–|r") or (Skin.GOOD .. st.ms .. "|r" .. Skin.MUTED .. " · |r" .. Skin.INFO .. st.os .. "|r")
+        SetRow(i, "player", {
+            ns.ColorName(st.name, st.class),
+            st.attended .. Skin.MUTED .. "/" .. total .. "|r",
+            st.items > 0 and tostring(st.items) or (Skin.DIM .. "0|r"),
+            st.epics > 0 and tostring(st.epics) or (Skin.DIM .. "0|r"),
+            ms,
+        }, {
+            att = total > 0 and st.attended / total or 0,
+            selected = st.key == hp.pSel,
+            onClick = function() hp.pSel = (hp.pSel ~= st.key) and st.key or nil Refresh() end,
+            tip = st.de > 0 and { "Disenchanted " .. st.de .. (st.de == 1 and " item" or " items") .. " (not counted as items)." } or nil,
+        })
+    end
+    if i == 1 then
+        i = i + 1
+        SetRow(i, "text", { Skin.DIM .. (q ~= "" and "No player matches that search." or "No raids recorded yet.") .. "|r" })
+    end
+    RefreshPlayerSide(stats, nights)
     return i
+end
+
+-- The raid chips above the players table, rebuilt as raids are recorded
+local function LayoutPlayerChips(show)
+    hp.pchips = hp.pchips or {}
+    for _, c in ipairs(hp.pchips) do c:Hide() end
+    if hp.psearch then hp.psearch:SetShown(show) end
+    if hp.pside then hp.pside:SetShown(show) end
+    if not show then return end
+    local order, counts = ns.RaidInstances()
+    local total = 0
+    for _, inst in ipairs(order) do total = total + counts[inst] end
+    if hp.pInst and not counts[hp.pInst] then hp.pInst = nil end
+    local list = { { nil, "All raids · " .. total } }
+    for _, inst in ipairs(order) do list[#list + 1] = { inst, inst .. " · " .. counts[inst] } end
+    local last
+    for n, item in ipairs(list) do
+        local c = hp.pchips[n]
+        if not c then
+            c = Skin.Chip(win, "")
+            hp.pchips[n] = c
+        end
+        c:SetText(item[2])
+        c:SetWidth(c:GetFontString():GetStringWidth() + 22)
+        c:ClearAllPoints()
+        if last then c:SetPoint("LEFT", last, "RIGHT", 6, 0) else c:SetPoint("TOPLEFT", 18, -102) end
+        c:SetSelected(hp.pInst == item[1])
+        c:SetScript("OnClick", function() hp.pInst = item[1] Refresh() end)
+        c:Show()
+        last = c
+    end
 end
 
 function Refresh()
@@ -440,8 +680,10 @@ function Refresh()
     hp.title:SetPoint("TOPLEFT", left, -64)
     hp.title:SetPoint("RIGHT", win, "RIGHT", -230, 0)
     hp.card:ClearAllPoints()
-    hp.card:SetPoint("TOPLEFT", left, view == "players" and -104 or -132)
-    hp.card:SetPoint("BOTTOMRIGHT", -18, view == "players" and 16 or 60)
+    hp.card:SetPoint("TOPLEFT", left, view == "players" and -132 or -132)
+    hp.card:SetPoint("BOTTOMRIGHT", view == "players" and -258 or -18, view == "players" and 16 or 60)
+    hp.detailContent:SetWidth(math.max(300, (win:GetWidth() or DEFAULT_W) - left - (view == "players" and 258 or 18) - 30))
+    LayoutPlayerChips(view == "players")
 
     local list = ns.RaidList()
     if not selectedId and list[1] then selectedId = list[1].id end
@@ -929,7 +1171,7 @@ local function CreateWindow()
     -- Tabs along the header, their gold underline sitting on the divider
     hp.tabs = {}
     local prevTab
-    for _, t in ipairs({ { "raids", "Loot log" }, { "players", "Players" }, { "settings", "Settings" }, { "test", "Test mode" } }) do
+    for _, t in ipairs({ { "raids", "Loot log" }, { "players", "Attendance" }, { "settings", "Settings" }, { "test", "Test mode" } }) do
         local tab = Skin.Tab(win, t[2])
         if prevTab then tab:SetPoint("LEFT", prevTab, "RIGHT", 2, 0) else tab:SetPoint("TOPLEFT", win.title, "TOPRIGHT", 28, 7) end
         tab:SetScript("OnClick", function() view = t[1] Refresh() end)
@@ -1007,6 +1249,48 @@ local function CreateWindow()
     hp.detailContent = CreateFrame("Frame", nil, hp.detailScroll)
     hp.detailContent:SetSize(600, 1)
     hp.detailScroll:SetScrollChild(hp.detailContent)
+
+    -- Players: search box, and the panel with one player's loot
+    local sb = CreateFrame("EditBox", nil, win, "BackdropTemplate")
+    sb:SetSize(170, 24)
+    sb:SetPoint("TOPRIGHT", -18, -101)
+    sb:SetAutoFocus(false)
+    sb:SetFontObject(Skin.FontNormal)
+    sb:SetTextInsets(8, 8, 0, 0)
+    Skin.Backdrop(sb, Skin.C.surface2, Skin.C.border)
+    sb.hint = Skin.Text(sb, Skin.FontSmall)
+    sb.hint:SetPoint("LEFT", 8, 0)
+    sb.hint:SetText(Skin.DIM .. "Search players…|r")
+    sb:SetScript("OnTextChanged", function(self)
+        self.hint:SetShown((self:GetText() or "") == "")
+        if view == "players" then Refresh() end
+    end)
+    sb:SetScript("OnEscapePressed", function(self) self:SetText("") self:ClearFocus() end)
+    sb:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    sb:Hide()
+    hp.psearch = sb
+
+    local side = Skin.Card(win)
+    side:SetPoint("TOPLEFT", card, "TOPRIGHT", 10, 0)
+    side:SetPoint("BOTTOMRIGHT", -18, 16)
+    side.name = Skin.Text(side, Skin.FontLarge)
+    side.name:SetPoint("TOPLEFT", 12, -12)
+    side.name:SetPoint("RIGHT", -12, 0)
+    side.name:SetJustifyH("LEFT")
+    side.sub = Skin.Text(side, Skin.FontSmall)
+    side.sub:SetPoint("TOPLEFT", side.name, "BOTTOMLEFT", 0, -4)
+    side.sub:SetPoint("RIGHT", -12, 0)
+    side.sub:SetJustifyH("LEFT")
+    side.sub:SetWordWrap(true)
+    local ss = Skin.Scroll(side)
+    ss:SetPoint("TOPLEFT", 8, -52)
+    ss:SetPoint("BOTTOMRIGHT", -22, 8)
+    local sc = CreateFrame("Frame", nil, ss)
+    sc:SetSize(190, 1)
+    ss:SetScrollChild(sc)
+    side.sc, side.lines = sc, {}
+    side:Hide()
+    hp.pside = side
 
     -- Bottom right: the one main action, and the rest in "..."
     hp.moreBtn = Skin.Button(win, "...", 40, 32)

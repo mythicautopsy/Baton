@@ -1,6 +1,6 @@
 # Baton
 
-Loot rolls and raid leading for WoW Forever, in one light addon. Roll off items with a fair +1 system, give your raiders a roll popup, roll Need / Greed / Pass from compact rows, run master loot with one-click Roll, Give and Disenchant, keep a log of who won what that pastes straight into Discord, and lead the raid from a small bar with ready check, pull timer, loot method and markers.
+Loot rolls and raid leading for WoW Forever, in one light addon. Roll off items with a fair +1 system, give your raiders a roll popup, roll Need / Greed / Pass from compact rows, run master loot with one-click Roll, Give and Disenchant, keep a log of who won what that pastes straight into Discord, and lead the raid from a small bar with ready check, role check, pull and break timers, and markers.
 
 ## Features
 
@@ -42,7 +42,7 @@ Loot rolls and raid leading for WoW Forever, in one light addon. Roll off items 
   - The night's loot grouped under each boss, item first: icon, name, who got it and how (MS 94, MS +1, Off spec, Disenchant). Trash is folded away at the bottom; click to open it.
   - **Epic+ / Rare+ / All** filters, and a one-line list of who's on +1 tonight.
   - Hover an item for its tooltip and every roll. Click to fix who got it or delete it; right-click to switch main spec / off spec (+1 updates).
-  - **All players:** epics, main-spec and off-spec wins, disenchants and nights per player across every raid.
+  - **Attendance:** everyone who raided with you, with attendance (6/7 with a small bar), items, epics, and main and off spec wins. Filter by raid, search by name, click a column to sort. Click a player for their raids per instance, every item they got (date and how they won it; point at one for its tooltip) and the rolls they lost.
   - Tabs along the top: **Loot log**, **Players** (items won across every night), **Settings** (roll time, Alt+click, the roll popup, the Need/Greed/Pass rows and where they sit, the master loot panel and the disenchanter) and **Test mode**.
   - **Look:** make every loot frame bigger or smaller (80% to 140%), and turn the soft roll and win sounds on or off.
   - Resize the window from its bottom-right corner; it remembers the size.
@@ -55,10 +55,11 @@ Loot rolls and raid leading for WoW Forever, in one light addon. Roll off items 
 A small strip for raid leaders, shown only when you're in a group and can use it (in a party, or as raid leader or assist). Drag the gold dots on its left to move it; right-click them to lock it in place. The rows are labelled Target and Ground so the two kinds of markers don't get mixed up.
 - **Ready** runs a ready check and shows it live: a green fill with how many have answered (12/20), then "All ready" or "3 not ready" for 10 seconds. Hover it to see who isn't ready.
 - **The raid check window** opens with every ready check you can lead. It lists everyone by raid group, with their role icon and their answer (ready, not ready, waiting, no answer, offline), the count at the top, and how many tanks, healers and damage you have. It closes by itself a few seconds after everyone is ready; drag it anywhere. `/baton ready` starts a check, `/baton roles` opens the window.
-- **Role check:** right-click **Ready**, or click **Role check** in the window. Everyone picks tank, healer or damage, and the icons update as they answer.
+- **Roles** starts a role check: everyone picks tank, healer or damage, and the icons in the raid check window update as they answer. Hover it for the count. Right-click **Ready** or **Roles** to just open the window.
+- **Break 5** starts a break: a raid warning with the time you're back (server time), another a minute before the end and one when it's over, with the time left on the button. Right-click for 5, 10 or 15 minutes; click again to end it early. `/baton break 10` works too.
 - **Pull 10** starts the game's countdown for everyone and counts down on the button with a draining bar (red for the last 3 seconds); click again to cancel, right-click to pick 5, 10 or 15 seconds. When everyone is ready, Pull gets a gold edge for a few seconds.
 - Ready checks and pulls started by another leader or assist show on your bar too.
-- **Loot** shows the current loot method (Group loot, or Master · Epic) and switches between master loot (you) and group loot. Right-click to choose the master loot threshold (Uncommon, Rare or Epic).
+- **Loot method:** right-click the grip dots on the left for group loot or master loot (you) from epic, rare or green, and to lock the bar in place. Hover the dots to see the current method. `/baton ml rare` and `/baton group` work too.
 - **Target markers:** click one to mark your target, click it again to take it off; the last button clears them all.
 - **Ground markers:** click one, then click the ground to place it; right-click removes it, the last button clears them all. These work in combat.
 - Turn the bar off in Settings, or with `/baton bar`.
