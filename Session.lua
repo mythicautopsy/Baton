@@ -284,7 +284,7 @@ function ns.PlayerStats(instance)
             s.perInstance[raid.instance] = (s.perInstance[raid.instance] or 0) + 1
         end
         for _, l in ipairs(raid.loot or {}) do
-            if not l.allPassed and l.player then
+            if not l.allPassed and l.player and l.held ~= "held" then
                 local key, pl = KeyFor(raid, l.player)
                 if key then
                     local s = Get(key, pl and pl.name or l.player, pl and pl.class)
@@ -333,7 +333,7 @@ function ns.PlayerHistory(key, instance)
     for i = #nights, 1, -1 do
         local raid = nights[i]
         for _, l in ipairs(raid.loot or {}) do
-            if not l.allPassed and l.player and KeyFor(raid, l.player) == key then
+            if not l.allPassed and l.player and l.held ~= "held" and KeyFor(raid, l.player) == key then
                 items[#items + 1] = { entry = l, raid = raid }
             elseif l.rolls then
                 for _, r in ipairs(l.rolls) do
@@ -439,6 +439,8 @@ function ns.DiscordLootLog(raid, minQuality)
                     lines[#lines + 1] = string.format("%s %s → by **%s** · %s", mark, item, l.player or "?", l.boss or "Trash")
                 elseif l.allPassed then
                     lines[#lines + 1] = string.format("%s %s → *everyone passed*", mark, item)
+                elseif l.held == "held" then
+                    lines[#lines + 1] = string.format("%s %s → *held, to roll at the end*", mark, item)
                 else
                     lines[#lines + 1] = string.format("%s %s%s → **%s**%s%s", mark, item,
                         (l.count or 1) > 1 and (" ×" .. l.count) or "",

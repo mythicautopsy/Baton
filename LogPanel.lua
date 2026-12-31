@@ -320,6 +320,8 @@ end
 -- "MS 94", "MS +1 87", "Off spec", "Disenchant", "Assigned", "Need 54"...
 local function HowText(l)
     if l.allPassed then return Skin.DIM .. "Everyone passed|r" end
+    if l.held == "held" then return Skin.WARN .. "Held · to roll|r" end
+    if l.held == "de" then return Skin.MUTED .. "Disenchant · to trade|r" end
     if l.rollType == "DE" then return Skin.MUTED .. "Disenchant|r" end
     local w = ns.WinRollText(l)
     if not w or w == "" then return "" end
@@ -327,6 +329,7 @@ local function HowText(l)
     local col = (l.rollType == "MS" and Skin.GOOD) or (l.rollType == "OS" and Skin.INFO) or Skin.MUTED
     -- A gold "+1" when this win counts toward +1
     return col .. w .. "|r" .. (ns.CountsPlusOne(l) and (Skin.ACCENT .. "  +1|r") or "")
+        .. (l.held == "won" and (Skin.WARN .. "  · to trade|r") or "")
 end
 
 ------------------------------------------------------------------------
@@ -833,7 +836,7 @@ local function CreateSettingsPage(parent)
     change:SetPoint("RIGHT", clear, "LEFT", -6, 0)
     change:SetScript("OnClick", function()
         if IsInGroup() then ns.PickDisenchanter() else
-            print(ns.CHAT .. "join your group first, or type /baton de <name>.")
+            print(ns.CHAT .. "join your group first, or type /ba de <name>.")
         end
     end)
     ml:SetHeight(-ml.y + 4)
@@ -925,12 +928,12 @@ local function CreateSettingsPage(parent)
     keys:SetPoint("TOPLEFT", rb, "BOTTOMLEFT", 0, -14)
     keys:SetPoint("RIGHT", c, "RIGHT", 0, 0)
     local lines = {
-        { "/baton", "open this window" },
-        { "/baton roll [item]", "roll off an item" },
+        { "/ba", "open this window" },
+        { "/ba roll [item]", "roll off an item" },
         { "/loot", "Loot rolls (group loot)" },
-        { "/baton de <name>", "set the disenchanter" },
-        { "/baton test", "Test mode" },
-        { "/baton bar", "raid bar on/off" },
+        { "/ba de <name>", "set the disenchanter" },
+        { "/ba test", "Test mode" },
+        { "/ba bar", "raid bar on/off" },
     }
     for _, l in ipairs(lines) do
         local t = Skin.Text(keys, Skin.FontSmall)

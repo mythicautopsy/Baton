@@ -401,7 +401,7 @@ local function NewRow()
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         if rec.sample then
             GameTooltip:AddLine("Sample row", 1, 1, 1)
-            GameTooltip:AddLine(ns.db.rollsLocked and "The roll bar is locked. Unlock it in Settings to move it." or "Drag to move the roll bar. Type /baton rolls test again to hide.", 0.8, 0.8, 0.8, true)
+            GameTooltip:AddLine(ns.db.rollsLocked and "The roll bar is locked. Unlock it in Settings to move it." or "Drag to move the roll bar. Type /ba rolls test again to hide.", 0.8, 0.8, 0.8, true)
         else
             local ok = rec.rollID and not rec.finished and pcall(GameTooltip.SetLootRollItem, GameTooltip, rec.rollID)
             if (not ok or GameTooltip:NumLines() == 0) and rec.link then pcall(GameTooltip.SetHyperlink, GameTooltip, rec.link) end
@@ -1334,7 +1334,7 @@ function ns.ToggleSampleRolls()
         r:Show()
     end
     Layout()
-    print(ns.CHAT .. "sample rows shown. Drag one to move the roll bar; click a button to clear it. /baton rolls test hides them.")
+    print(ns.CHAT .. "sample rows shown. Drag one to move the roll bar; click a button to clear it. /ba rolls test hides them.")
 end
 
 ------------------------------------------------------------------------

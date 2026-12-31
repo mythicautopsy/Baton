@@ -363,6 +363,12 @@ local function CreateBar()
             { text = "Master loot: epic and up" .. Now(isML and q == 4), fn = function() SetMaster(4) end },
             { text = "Master loot: rare and up" .. Now(isML and q == 3), fn = function() SetMaster(3) end },
             { text = "Master loot: green and up" .. Now(isML and q == 2), fn = function() SetMaster(2) end },
+            { text = (ns.db.keepLoot and "Keep loot for the end: on" or "Keep loot for the end: off") .. (ns.db.keepLoot and "  |cff5bd68a(now)|r" or ""), fn = function()
+                ns.db.keepLoot = not ns.db.keepLoot
+                print(ns.CHAT .. (ns.db.keepLoot and "keeping loot for the end of the raid: as master looter, everything at or above your threshold comes to you." or "no longer keeping loot."))
+                ns.RefreshRaidBar()
+            end },
+            { text = "Held loot…", fn = function() ns.ToggleHeld() end },
             { text = ns.db.raidBarLocked and "Unlock the bar" or "Lock the bar in place", fn = function()
                 ns.db.raidBarLocked = not ns.db.raidBarLocked
                 ns.RefreshRaidBar()
@@ -377,6 +383,24 @@ local function CreateBar()
         GameTooltip:Show()
     end)
     handle:SetScript("OnLeave", GameTooltip_Hide)
+    -- Held loot badge: how many items you're still holding (click: the list)
+    -- (a small tab on top of the bar, at its left)
+    local held = CreateFrame("Button", nil, bar, "BackdropTemplate")
+    held:SetSize(64, 18)
+    held:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, -1)
+    Skin.Backdrop(held, Skin.C.surface, Skin.C.border)
+    held.text = Skin.Text(held, Skin.FontSmall)
+    held.text:SetPoint("CENTER")
+    held:SetScript("OnClick", function() ns.ToggleHeld() end)
+    held:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine("Held loot", 1, 1, 1)
+        GameTooltip:AddLine((ns.HeldCount and ns.HeldCount() or 0) .. " items still to hand out. Click for the list.", 0.8, 0.8, 0.8, true)
+        GameTooltip:Show()
+    end)
+    held:SetScript("OnLeave", GameTooltip_Hide)
+    held:Hide()
+    bar.held = held
     bar.grip = {}
     for r = 0, 2 do
         for c = 0, 1 do
@@ -692,6 +716,12 @@ function ns.RefreshRaidBar()
     local c = LootMethod() == "master" and Skin.C.accent or Skin.C.muted
     local a = ns.db.raidBarLocked and 0.45 or 0.95
     for _, d in ipairs(bar.grip) do d:SetColorTexture(c[1], c[2], c[3], a) end
+    -- Held loot badge
+    local n = ns.HeldCount and ns.HeldCount() or 0
+    if bar.held then
+        bar.held:SetShown(n > 0 or ns.db.keepLoot)
+        bar.held.text:SetText((n > 0 and Skin.ACCENT or Skin.MUTED) .. n .. " held|r")
+    end
 end
 
 -- Show in a group when you can lead; hide otherwise. Only out of combat.

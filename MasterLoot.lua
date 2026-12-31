@@ -343,6 +343,11 @@ local function GroupPeople()
     return out
 end
 
+-- Pick anyone in the group (Held loot's "Give to…")
+function ns.PickPlayer(title, onPick)
+    ShowPicker(title or "Pick a player", GroupPeople(), onPick)
+end
+
 function ns.PickDisenchanter(andThen)
     ShowPicker("Disenchanter", GroupPeople(), function(p)
         ns.SetDisenchanter(p.name)
@@ -1082,7 +1087,75 @@ function ns.MLRoll()
     ns.RefreshMLPanel()
 end
 
+------------------------------------------------------------------------
+-- Keep loot for the end of the raid: everything at or above the master loot
+-- threshold goes to you, one item at a time (the loot list updates after each
+-- give), and Held.lua lists it for rolling later.
+------------------------------------------------------------------------
+local keeping = false
+local tried = {} -- [slot] = { itemID, entry } this loot window
+local function KeepNext(tries)
+    if not ns.IsMasterLooter() or testML or (tries or 0) > 40 then keeping = false return end
+    local me = UnitName("player")
+    local items = LootItems()
+    -- Still there after we gave it: bags full, or not allowed
+    local waiting = false
+    for _, it in ipairs(items) do
+        local t = tried[it.slot]
+        if t and t.itemID == it.itemID and not t.failed then
+            t.checks = (t.checks or 0) + 1
+            if t.checks < 5 then
+                waiting = true -- the give may still be on its way
+            else
+                t.failed = true
+                if t.entry and ns.UnrecordHeld then ns.UnrecordHeld(t.entry) end
+                print(ns.CHAT .. "couldn't keep " .. it.link .. " (bags full?). Hand it out from the master loot window.")
+            end
+        end
+    end
+    for _, it in ipairs(items) do
+        local t = tried[it.slot]
+        if not t or t.itemID ~= it.itemID then
+            for _, c in ipairs(Candidates(it.slot)) do
+                if SameName(c.name, me) then
+                    local ok = pcall(GiveMasterLoot, it.slot, c.index)
+                    tried[it.slot] = { itemID = it.itemID,
+                        entry = ok and ns.RecordHeld and ns.RecordHeld(it.link, it.itemID, it.quality) or nil }
+                    C_Timer.After(0.35, function() KeepNext((tries or 0) + 1) end)
+                    return
+                end
+            end
+            tried[it.slot] = { itemID = it.itemID, failed = true }
+        end
+    end
+    if waiting then
+        C_Timer.After(0.4, function() KeepNext((tries or 0) + 1) end)
+        return
+    end
+    keeping = false
+    if ns.RefreshHeld then ns.RefreshHeld() end
+    -- Anything left (couldn't be kept): show the master loot window for it
+    local left = 0
+    for _, it in ipairs(LootItems()) do if tried[it.slot] and tried[it.slot].failed then left = left + 1 end end
+    if left > 0 and ns.db.mlPanel ~= false then
+        if not panel then CreatePanel() end
+        panel:Show()
+        ns.RefreshMLPanel()
+    end
+end
+
+function ns.KeepingLoot() return ns.db.keepLoot and ns.IsMasterLooter() end
+
 function ns.OnLootOpened()
+    if ns.db.keepLoot and ns.IsMasterLooter() and not testML then
+        -- Keep it all for the end; nothing to hand out now
+        if not keeping and #LootItems() > 0 then
+            keeping = true
+            for k in pairs(tried) do tried[k] = nil end
+            KeepNext(0)
+        end
+        return
+    end
     if ns.db.mlPanel == false or not ns.IsMasterLooter() then return end
     if not panel then CreatePanel() end
     panel:Show()

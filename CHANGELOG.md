@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.7
+
+- `/ba` is short for `/baton`, and every Baton command and message now uses it: `/ba held`, `/ba card`, `/ba break 10`. If another addon already uses `/ba`, Baton says so once and `/baton` still works.
+- **Held loot: hand out the raid's loot at the end.** Turn on **Keep loot for the end** (raid bar grip menu, the Held loot window, or `/ba held on`). As master looter, everything at or above your threshold then comes to you when you loot a boss, and Baton logs it as held.
+- The **Held loot** window (`/ba held`, or the "9 held" tab on the raid bar) lists every held item with its boss, how long it can still be traded (read from the item's tooltip; a warning in chat at 20 minutes, and "expired" in red once it can't be traded), and its status: waiting, rolling, won, marked for DE, or traded.
+- **Roll next** runs the roll-off for the next waiting item, oldest first; award it as usual and the winner is told to trade you. **Roll** and **DE** on each row do one item; right-click a row to give it to someone, put it back, mark it traded (if you handed it over some other way), or keep it yourself. **Post list in raid** posts every waiting item in raid chat.
+- **Trading:** open a trade with a winner (or your disenchanter) and Baton puts their items in the trade window. When the trade completes they're marked traded, and the loot log, attendance, loot card and Discord export show who really got each item.
+
 ## 1.0.6
 
 - The Players tab is rebuilt and renamed Attendance: attendance for every player (raids attended out of the raids recorded, with a small bar), items, epics, and main and off spec wins. Chips filter by raid (Hyjal, Onyxia, ...), a search box finds a player, and the column headings sort. Click a player for a side panel with their raids per instance, every item they got (date and how they won it; point at an item for its tooltip, shift-click to link it) and the rolls they lost.

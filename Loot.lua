@@ -154,7 +154,8 @@ function ns.MyOpenRollLink()
     return current and not current.closed and current.link or nil
 end
 
-function ns.StartRoll(link, seconds, testRaid)
+-- held: an item you're holding (Held.lua); the winner then gets it by trade
+function ns.StartRoll(link, seconds, testRaid, held)
     if current and not current.closed then
         print(ns.CHAT .. "a roll for " .. current.link .. " is still open. Award or cancel it first.")
         if ns.ShowRollWindow then ns.ShowRollWindow() end
@@ -164,7 +165,7 @@ function ns.StartRoll(link, seconds, testRaid)
     if not itemID then return end
     seconds = seconds or ns.db.rollSeconds or 20
     current = { link = link, itemID = itemID, started = time(), ends = GetTime() + seconds, seconds = seconds, rolls = {},
-        test = testRaid and true or nil, raid = testRaid }
+        test = testRaid and true or nil, raid = testRaid or (held and held.raid), held = held }
     Say(string.format("Roll %s · /roll = MS, /roll 99 = OS · MS > OS, MS +1 > OS · %ds", link, seconds), true)
     local warned = false
     if ticker then ticker:Cancel() end
@@ -216,10 +217,12 @@ end
 -- entry (same item, not yet awarded, last 30 minutes) or adds one.
 function ns.RecordAward(roll, winner)
     local raid = roll.raid or (ns.CurrentRaid and ns.CurrentRaid())
+    if roll.held then raid = roll.held.raid end
     if not raid then return nil end
     local now = time()
-    local entry
+    local entry = roll.held and roll.held.entry
     for i = #raid.loot, 1, -1 do
+        if entry then break end
         local l = raid.loot[i]
         if l.itemID == roll.itemID and not l.allPassed and now - (l.time or now) <= 1800
             and (not l.awarded or (l.autoDE and SameName(l.player, winner.player))) then
@@ -298,10 +301,17 @@ function ns.AwardRoll(winner, countsPlus)
     if not entry then
         print(ns.CHAT .. "not recording a raid right now, so this award isn't in History (and doesn't count for +1).")
     end
-    if not current.test and ns.GiveLoot then ns.GiveLoot(current.itemID, winner.player, current.link) end
+    if current.held and entry then
+        -- You're holding it: they get it by trade
+        entry.held, entry.awaitingLoot = "won", nil
+        Say(winner.player .. ": trade " .. UnitName("player") .. " for " .. current.link .. ".")
+    elseif not current.test and ns.GiveLoot then
+        ns.GiveLoot(current.itemID, winner.player, current.link)
+    end
     current = nil
     if ns.HideRollWindow then ns.HideRollWindow() end
     if ns.RefreshUI then ns.RefreshUI() end
+    if ns.RefreshHeld then ns.RefreshHeld() end
 end
 
 -- Nobody wants it: send to the disenchanter
@@ -316,6 +326,13 @@ function ns.DisenchantRoll()
     if confirm then confirm:Hide() end
     Close(false)
     Say(string.format("%s goes to %s (DE)", current.link, de), true)
+    if current.held then
+        if ns.MarkHeldDE then ns.MarkHeldDE(current.held, de) end
+        current = nil
+        if ns.HideRollWindow then ns.HideRollWindow() end
+        if ns.RefreshUI then ns.RefreshUI() end
+        return
+    end
     if not ns.RecordGive(current.link, current.itemID, de, "DE") then
         print(ns.CHAT .. "not recording a raid right now, so this isn't in History.")
     end
@@ -332,6 +349,7 @@ function ns.CancelRoll(quiet)
     if ticker then ticker:Cancel() ticker = nil end
     current = nil
     if ns.HideRollWindow then ns.HideRollWindow() end
+    if ns.RefreshHeld then ns.RefreshHeld() end
 end
 
 ------------------------------------------------------------------------
@@ -429,7 +447,7 @@ function ns.TestRoll(itemLink)
         }
     end
     ns.StartRoll(link, 15, raid)
-    print(ns.CHAT .. "test roll-off: fake raiders are rolling. Join in with /roll (main spec) or /roll 99 (off spec), then click Award. The result goes into the \"Test mode\" night in the Baton window (/baton).")
+    print(ns.CHAT .. "test roll-off: fake raiders are rolling. Join in with /roll (main spec) or /roll 99 (off spec), then click Award. The result goes into the \"Test mode\" night in the Baton window (/ba).")
     local fmt = RANDOM_ROLL_RESULT or "%s rolls %d (%d-%d)"
     for i, r in ipairs(TEST_ROLLERS) do
         local high = (i == 3 or i == 5) and 99 or 100
@@ -726,7 +744,7 @@ local function CreateRollWindow()
     win.de = Skin.Button(win, "DE", 50, 30, "ghost")
     win.de:SetPoint("LEFT", win.award, "RIGHT", 6, 0)
     win.de:SetScript("OnClick", function() ns.DisenchantRoll() end)
-    Skin.Tooltip(win.de, "Disenchant", "Nobody needs it: send it to your disenchanter (set it in the master loot panel or with /baton de <name>).")
+    Skin.Tooltip(win.de, "Disenchant", "Nobody needs it: send it to your disenchanter (set it in the master loot panel or with /ba de <name>).")
     win.stop = Skin.Button(win, "Stop rolls", 110, 30)
     win.stop:SetPoint("BOTTOMRIGHT", -12, 12)
     win.stop:SetScript("OnClick", function()

@@ -80,6 +80,7 @@ ev:SetScript("OnEvent", function(_, event, ...)
 
     elseif event == "PLAYER_LOGIN" then
         CopyFromCohort(ns.db) -- every addon's saved data is loaded by now
+        if ns.CheckShortCommand then ns.CheckShortCommand() end
         ns.HookLoot()
         ns.SetupGroupRolls()
 
@@ -136,27 +137,28 @@ end
 -- Slash commands
 ------------------------------------------------------------------------
 local HELP = {
-    "/baton - open the loot log",
-    "/baton roll [item] - roll off an item (or Alt+click it)",
-    "/baton roll <5-120> - how long roll-offs last (now %ds)",
-    "/baton settings - settings",
-    "/loot - open or close the Loot rolls table (same as /baton rolls)",
-    "/baton card - loot card of the latest night, to screenshot for Discord",
-    "/baton bar - raid bar on/off (ready check, pull, loot method, target and ground markers)",
-    "/baton ready - ready check, with a window of everyone's answer and role",
-    "/baton roles - the raid check window; /baton roles check - a role check",
-    "/baton break [minutes] - start a break timer (again: end it)",
-    "/baton ml [epic|rare|green] - master loot (you); /baton group - group loot",
-    "/baton test - Test mode: practise a raid roll-off, the roll popup, group loot or master loot",
-    "/baton testroll - practice roll-off on your own",
-    "/baton de <name> - set the disenchanter (or target them and type /baton de)",
-    "/baton rolls - Loot rolls: every roll this run, who won and everyone's rolls",
-    "/baton rolls toggle - Need/Greed/Pass rows for group loot on/off",
-    "/baton rolls test - sample rows, to see and move them",
-    "/baton rollpopup - roll popup on/off",
-    "/baton mlpanel - master loot panel on/off",
-    "/baton altroll - Alt+click to roll off on/off",
-    "/baton scale <0.6-1.5> - window size",
+    "/ba (or /baton) - open the loot log",
+    "/ba roll [item] - roll off an item (or Alt+click it)",
+    "/ba roll <5-120> - how long roll-offs last (now %ds)",
+    "/ba settings - settings",
+    "/loot - open or close the Loot rolls table (same as /ba rolls)",
+    "/ba card - loot card of the latest night, to screenshot for Discord",
+    "/ba bar - raid bar on/off (ready check, pull, loot method, target and ground markers)",
+    "/ba ready - ready check, with a window of everyone's answer and role",
+    "/ba roles - the raid check window; /ba roles check - a role check",
+    "/ba break [minutes] - start a break timer (again: end it)",
+    "/ba ml [epic|rare|green] - master loot (you); /ba group - group loot",
+    "/ba held - loot you're holding for the end of the raid (on/off: keep loot; next: roll next; post: post the list)",
+    "/ba test - Test mode: practise a raid roll-off, the roll popup, group loot or master loot",
+    "/ba testroll - practice roll-off on your own",
+    "/ba de <name> - set the disenchanter (or target them and type /ba de)",
+    "/ba rolls - Loot rolls: every roll this run, who won and everyone's rolls",
+    "/ba rolls toggle - Need/Greed/Pass rows for group loot on/off",
+    "/ba rolls test - sample rows, to see and move them",
+    "/ba rollpopup - roll popup on/off",
+    "/ba mlpanel - master loot panel on/off",
+    "/ba altroll - Alt+click to roll off on/off",
+    "/ba scale <0.6-1.5> - window size",
 }
 
 SLASH_BATON1 = "/baton"
@@ -179,7 +181,7 @@ SlashCmdList.BATON = function(msg)
         elseif ns.CurrentRoll() then
             ns.ShowRollWindow()
         else
-            print(ns.CHAT .. "Alt+click an item, or type /baton roll and shift-click the item. /baton roll <5 to 120> sets the time.")
+            print(ns.CHAT .. "Alt+click an item, or type /ba roll and shift-click the item. /ba roll <5 to 120> sets the time.")
         end
     elseif cmd == "testroll" then
         ns.TestRoll()
@@ -202,6 +204,18 @@ SlashCmdList.BATON = function(msg)
         if arg == "check" or arg == "poll" then ns.StartRoleCheck() else ns.ToggleRaidCheck() end
     elseif cmd == "check" then
         ns.ToggleRaidCheck()
+    elseif cmd == "held" or cmd == "hold" or cmd == "keep" then
+        if arg == "on" or arg == "off" then
+            ns.db.keepLoot = arg == "on"
+            print(ns.CHAT .. (ns.db.keepLoot and "keeping loot for the end of the raid." or "no longer keeping loot."))
+            if ns.RefreshHeld then ns.RefreshHeld() end
+        elseif arg == "next" then
+            ns.RollNextHeld()
+        elseif arg == "post" then
+            ns.PostHeldList()
+        else
+            ns.ToggleHeld()
+        end
     elseif cmd == "ml" or cmd == "master" then
         local q = ({ epic = 4, rare = 3, blue = 3, green = 2, uncommon = 2 })[arg or ""]
         ns.SetMasterLoot(q)
@@ -225,7 +239,7 @@ SlashCmdList.BATON = function(msg)
         elseif IsInGroup() then
             ns.PickDisenchanter()
         else
-            print(ns.CHAT .. "disenchanter: " .. (ns.Disenchanter() or "not set") .. ". /baton de <name>, or target them and type /baton de.")
+            print(ns.CHAT .. "disenchanter: " .. (ns.Disenchanter() or "not set") .. ". /ba de <name>, or target them and type /ba de.")
         end
         ns.RefreshUI()
     elseif cmd == "rolls" then
@@ -239,11 +253,11 @@ SlashCmdList.BATON = function(msg)
             print(ns.CHAT .. "roll debug " .. (ns.rollDebug and "on: loot lines print in chat, marked read or not read." or "off.")
                 .. (ns.rollDebug and ("  Loot history: " .. ((LH and LH.GetSortedInfoForDrop) and "per drop" or ((LH and LH.GetItem) and "per item" or "none"))) or ""))
         elseif arg ~= "toggle" then
-            print(ns.CHAT .. "/baton rolls opens Loot rolls · /baton rolls toggle turns the Need/Greed/Pass rows on or off · /baton rolls test shows sample rows · /baton rolls debug shows loot lines.")
+            print(ns.CHAT .. "/ba rolls opens Loot rolls · /ba rolls toggle turns the Need/Greed/Pass rows on or off · /ba rolls test shows sample rows · /ba rolls debug shows loot lines.")
         elseif ns.db.groupRolls == false then
             ns.db.groupRolls = true
             ns.SetupGroupRolls()
-            print(ns.CHAT .. "Need/Greed/Pass rows on. /baton rolls test shows sample rows to move them.")
+            print(ns.CHAT .. "Need/Greed/Pass rows on. /ba rolls test shows sample rows to move them.")
         else
             ns.db.groupRolls = false
             print(ns.CHAT .. "Need/Greed/Pass rows off. Type /reload to get the game's own roll popups back.")
@@ -263,7 +277,7 @@ SlashCmdList.BATON = function(msg)
             ns.db.scale = s
             if _G.BatonFrame then _G.BatonFrame:SetScale(s) end
         else
-            print(ns.CHAT .. "use /baton scale 0.6 to 1.5")
+            print(ns.CHAT .. "use /ba scale 0.6 to 1.5")
         end
     else
         print(ns.CHAT .. "commands:")
@@ -271,21 +285,43 @@ SlashCmdList.BATON = function(msg)
     end
 end
 
--- /loot opens the Loot rolls table (unless another addon already owns /loot)
-do
-    local taken = false
-    for key in pairs(SlashCmdList) do
-        if key ~= "BATONLOOT" then
+-- Short commands, unless another addon already owns them:
+-- /loot opens the Loot rolls table, /ba is /baton
+local function Taken(key, cmd)
+    for other in pairs(SlashCmdList) do
+        if other ~= key then
             for n = 1, 9 do
-                local c = _G["SLASH_" .. key .. n]
+                local c = _G["SLASH_" .. other .. n]
                 if not c then break end
-                if type(c) == "string" and c:lower() == "/loot" then taken = key break end
+                if type(c) == "string" and c:lower() == cmd then return true end
             end
         end
-        if taken then break end
     end
-    if not taken then
-        SLASH_BATONLOOT1 = "/loot"
-        SlashCmdList.BATONLOOT = function() ns.ToggleRollsWindow() end
+    return false
+end
+
+local function ShortCommand(key, cmd, fn)
+    for other in pairs(SlashCmdList) do
+        if other ~= key then
+            for n = 1, 9 do
+                local c = _G["SLASH_" .. other .. n]
+                if not c then break end
+                if type(c) == "string" and c:lower() == cmd then return false end
+            end
+        end
+    end
+    _G["SLASH_" .. key .. "1"] = cmd
+    SlashCmdList[key] = fn
+    return true
+end
+ShortCommand("BATONLOOT", "/loot", function() ns.ToggleRollsWindow() end)
+-- /ba is short for /baton; the help and messages say /ba. Checked again at
+-- login (once every addon is loaded): if another addon has /ba, it keeps it.
+SLASH_BATON2 = "/ba"
+function ns.CheckShortCommand()
+    if Taken("BATON", "/ba") then
+        SLASH_BATON2 = nil
+        if hash_SlashCmdList then hash_SlashCmdList["/BA"] = nil end
+        print(ns.CHAT .. "another addon uses /ba, so type /baton for Baton's commands (where Baton says /ba).")
     end
 end

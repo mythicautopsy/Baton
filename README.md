@@ -5,13 +5,13 @@ Loot rolls and raid leading for WoW Forever, in one light addon. Roll off items 
 ## Features
 
 ### Roll-offs
-- **Start one in a click:** Alt+click an item in your bags or the loot window, or type `/baton roll` and shift-click the item. Solo, Alt+click starts a practice roll instead.
+- **Start one in a click:** Alt+click an item in your bags or the loot window, or type `/ba roll` and shift-click the item. Solo, Alt+click starts a practice roll instead.
 - **Raid warnings:** the roll-off, "5 seconds left", rolls closed, the winner and cancellations all go out as raid warnings when you're leader or assist (raid chat otherwise).
 - **Main spec beats off spec:** `/roll` is main spec (need), `/roll 99` is off spec (greed). Only each player's first roll counts.
 - **+1 system:** every main-spec item a player wins in the raid gives them +1. Among main-spec rolls the lowest +1 wins first, then the highest roll. You decide per win: the award confirmation has a **Counts as +1** switch (on for main spec, off for off spec), and you can right-click any award in the loot log later to add or remove its +1.
 - **Roll window:** rolls come in live, sorted by who would win. Rolls that can't win are greyed out, the likely winner is highlighted, and ties are flagged. It opens beside the loot window when you roll from boss loot.
 - **Award with a confirm:** click Award (or click a name first to pick someone else) and confirm. The confirm window shows the item, the winner and how they won, and warns you if it isn't the top roll, there's a tie, or rolls are still open.
-- **Roll time:** 20 seconds by default; change it with `/baton roll 30` (5 to 120).
+- **Roll time:** 20 seconds by default; change it with `/ba roll 30` (5 to 120).
 
 ### Roll popup for raiders
 - Everyone in the raid with Baton gets a compact popup when a roll-off starts: the item (hover for its tooltip), one status line (time left, your roll, or who won), **MS**, **OS** and **Pass**, and a timer line. It gets a gold edge when you win.
@@ -26,7 +26,7 @@ Loot rolls and raid leading for WoW Forever, in one light addon. Roll off items 
 - **Loot rolls window:** every roll of this run in a small table: the item and the winner in their class colour (a gold "You" on rows you won). Hover the item for its tooltip, or the winner for everyone's picks and rolls (winner first); shift-click to link the item in chat. Click an item for everyone's picks and rolls. It only opens when you ask for it: type `/loot`, or use the **Rolls** button under the bar or Settings. It clears when you leave the group.
 - **You won:** a short note shows for a few seconds when you win.
 - Results come from the game's loot roll history, with the loot chat as a backup.
-- The game's big roll popups are hidden while these are on (`/baton rolls toggle` turns them off; `/reload` to get the game's popups back). `/baton rolls test` shows sample rows so you can drag the bar where you want it.
+- The game's big roll popups are hidden while these are on (`/ba rolls toggle` turns them off; `/reload` to get the game's popups back). `/ba rolls test` shows sample rows so you can drag the bar where you want it.
 
 ### Master loot
 - **Master loot window:** when you're master looter and open any loot, one window opens near the top middle of the screen (drag it anywhere; it remembers). The drops are on the left; click one and its **Roll**, **Give** and **DE** are on the right, all in the same window:
@@ -37,7 +37,7 @@ Loot rolls and raid leading for WoW Forever, in one light addon. Roll off items 
 
 ### Loot log
 - **Recorded automatically** every raid night: every drop from green up, who got it, and how (roll-off with their roll and +1, given by the master looter, disenchanted, or a group loot roll with everyone's Need/Greed rolls).
-- **The Baton window (`/baton`):**
+- **The Baton window (`/ba`):**
   - Raid nights on the left: date, raid, kills and epics, with a green dot while recording.
   - The night's loot grouped under each boss, item first: icon, name, who got it and how (MS 94, MS +1, Off spec, Disenchant). Trash is folded away at the bottom; click to open it.
   - **Epic+ / Rare+ / All** filters, and a one-line list of who's on +1 tonight.
@@ -51,52 +51,63 @@ Loot rolls and raid leading for WoW Forever, in one light addon. Roll off items 
 - **Export data** and **Delete this night** are in the "..." menu next to it.
 - **Coming from Cohort?** The first time Baton loads, it copies Cohort's loot history, disenchanter and roll settings, so nothing is lost.
 
+### Held loot (hand out loot at the end of the raid)
+
+- Turn on **Keep loot for the end**: right-click the raid bar's grip, the switch in the Held loot window, or `/ba held on`. As master looter, everything at or above your threshold then comes to you when you loot a boss, and Baton logs it as held.
+- `/ba held` (or the "held" tab on top of the raid bar) opens the list: each item, its boss, how long it can still be traded, and its status (waiting, rolling, won, DE, traded). You get a warning in chat when an item has 20 minutes of trade time left.
+- **Roll next** starts the next roll-off, oldest item first. **Roll** and **DE** on a row do one item. Right-click a row to give it to someone, put it back to waiting, mark it traded, or keep it. `/ba held next` and `/ba held post` work too.
+- **Post list in raid** posts every waiting item in raid chat.
+- Open a trade with a winner, or your disenchanter, and Baton puts their items in (6 per trade). When the trade completes, the loot log shows who really got each item.
+
 ### Raid bar
 A small strip for raid leaders, shown only when you're in a group and can use it (in a party, or as raid leader or assist). Drag the gold dots on its left to move it; right-click them to lock it in place. The rows are labelled Target and Ground so the two kinds of markers don't get mixed up.
 - **Ready** runs a ready check and shows it live: a green fill with how many have answered (12/20), then "All ready" or "3 not ready" for 10 seconds. Hover it to see who isn't ready.
-- **The raid check window** opens with every ready check you can lead. It lists everyone by raid group, with their role icon and their answer (ready, not ready, waiting, no answer, offline), the count at the top, and how many tanks, healers and damage you have. It closes by itself a few seconds after everyone is ready; drag it anywhere. `/baton ready` starts a check, `/baton roles` opens the window.
+- **The raid check window** opens with every ready check you can lead. It lists everyone by raid group, with their role icon and their answer (ready, not ready, waiting, no answer, offline), the count at the top, and how many tanks, healers and damage you have. It closes by itself a few seconds after everyone is ready; drag it anywhere. `/ba ready` starts a check, `/ba roles` opens the window.
 - **Roles** starts a role check: everyone picks tank, healer or damage, and the icons in the raid check window update as they answer. Hover it for the count. Right-click **Ready** or **Roles** to just open the window.
-- **Break 5** starts a break: a raid warning with the time you're back (server time), another a minute before the end and one when it's over, with the time left on the button. Right-click for 5, 10 or 15 minutes; click again to end it early. `/baton break 10` works too.
+- **Break 5** starts a break: a raid warning with the time you're back (server time), another a minute before the end and one when it's over, with the time left on the button. Right-click for 5, 10 or 15 minutes; click again to end it early. `/ba break 10` works too.
 - **Pull 10** starts the game's countdown for everyone and counts down on the button with a draining bar (red for the last 3 seconds); click again to cancel, right-click to pick 5, 10 or 15 seconds. When everyone is ready, Pull gets a gold edge for a few seconds.
 - Ready checks and pulls started by another leader or assist show on your bar too.
-- **Loot method:** right-click the grip dots on the left for group loot or master loot (you) from epic, rare or green, and to lock the bar in place. Hover the dots to see the current method. `/baton ml rare` and `/baton group` work too.
+- **Loot method:** right-click the grip dots on the left for group loot or master loot (you) from epic, rare or green, and to lock the bar in place. Hover the dots to see the current method. `/ba ml rare` and `/ba group` work too.
 - **Target markers:** click one to mark your target, click it again to take it off; the last button clears them all.
 - **Ground markers:** click one, then click the ground to place it; right-click removes it, the last button clears them all. These work in combat.
-- Turn the bar off in Settings, or with `/baton bar`.
+- Turn the bar off in Settings, or with `/ba bar`.
 
 ### Test mode
-Try everything on your own from the **Test mode** tab (or `/baton test`). Each situation has its own card with Start / Stop and how long is left. Nothing is sent to chat, and results go into a "Test mode" night in the loot log, which you can open or clear from the same tab.
+Try everything on your own from the **Test mode** tab (or `/ba test`). Each situation has its own card with Start / Stop and how long is left. Nothing is sent to chat, and results go into a "Test mode" night in the loot log, which you can open or clear from the same tab.
 - **Master looter: raid roll-off.** A pretend boss corpse opens with the master loot panel. Click Roll on an epic, the test raiders roll (join in with `/roll` or `/roll 99`), then Award hands it to the winner. Give and DE work too.
 - **Raider: raid roll popup.** What your raiders see: a pretend master looter starts a roll-off, you roll main or off spec from the popup, and the winner is called.
 - **Dungeon: Need / Greed / Pass.** Three drops to pick on; when the rolls finish, each row shows who won, and `/loot` lists everyone's rolls.
 
 ## Commands
 
+`/ba` is short for `/baton`; both work. (If another addon already uses `/ba`, Baton tells you once and you use `/baton`.)
+
 | Command | What it does |
 | --- | --- |
-| `/baton` | Opens or closes the loot log window |
-| `/baton roll [item]` | Starts a roll-off for the item (shift-click it after typing) |
-| `/baton roll 30` | Sets how long roll-offs last (5 to 120 seconds, default 20) |
-| `/baton test` | Opens the Test mode tab |
-| `/baton settings` | Opens the Settings tab |
-| `/baton card` | Opens the loot card for the latest night |
-| `/baton bar` | Turns the raid bar on or off |
-| `/baton testroll` | Practice roll-off on your own: fake raiders roll, you award, nothing goes to chat |
-| `/baton de <name>` | Sets the disenchanter (or target them and type `/baton de`; `/baton de clear` removes it) |
-| `/loot` or `/baton rolls` | Opens Loot rolls: every group loot roll this run |
-| `/baton rolls toggle` | Turns the Need / Greed / Pass rows on or off (`/reload` to get the game's popups back) |
-| `/baton rolls test` | Shows sample rows so you can see and move them |
-| `/baton rollpopup` | Turns the roll popup on or off |
-| `/baton mlpanel` | Turns the master loot panel on or off |
-| `/baton altroll` | Turns Alt+click to start a roll-off on or off |
-| `/baton scale 1.2` | Makes the window bigger or smaller (0.6 to 1.5) |
+| `/ba` | Opens or closes the loot log window |
+| `/ba roll [item]` | Starts a roll-off for the item (shift-click it after typing) |
+| `/ba held` | Held loot: the items you kept to hand out at the end (`on`/`off`, `next`, `post`) |
+| `/ba roll 30` | Sets how long roll-offs last (5 to 120 seconds, default 20) |
+| `/ba test` | Opens the Test mode tab |
+| `/ba settings` | Opens the Settings tab |
+| `/ba card` | Opens the loot card for the latest night |
+| `/ba bar` | Turns the raid bar on or off |
+| `/ba testroll` | Practice roll-off on your own: fake raiders roll, you award, nothing goes to chat |
+| `/ba de <name>` | Sets the disenchanter (or target them and type `/ba de`; `/ba de clear` removes it) |
+| `/loot` or `/ba rolls` | Opens Loot rolls: every group loot roll this run |
+| `/ba rolls toggle` | Turns the Need / Greed / Pass rows on or off (`/reload` to get the game's popups back) |
+| `/ba rolls test` | Shows sample rows so you can see and move them |
+| `/ba rollpopup` | Turns the roll popup on or off |
+| `/ba mlpanel` | Turns the master loot panel on or off |
+| `/ba altroll` | Turns Alt+click to start a roll-off on or off |
+| `/ba scale 1.2` | Makes the window bigger or smaller (0.6 to 1.5) |
 
 ## Install
 
 1. Download and unzip the file.
 2. Copy the `Baton` folder into the `Interface/AddOns` folder of your WoW Forever install.
 3. Fully quit and restart the game. `/reload` isn't enough to pick up a new addon.
-4. Type `/baton testroll` to try a roll-off on your own.
+4. Type `/ba testroll` to try a roll-off on your own.
 
 Using EllesmereUI? Turn off its Loot Roll Frame (Quality of Life settings, Loot) so rolls don't show twice. Baton reminds you if both are on.
 
