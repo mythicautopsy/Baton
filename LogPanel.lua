@@ -193,7 +193,7 @@ local function DetailRow(i)
     row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     row:SetScript("OnClick", function(self, button)
         if button == "RightButton" then
-            if self.onRightClick then self.onRightClick() end
+            if self.onRightClick then self.onRightClick(self) end
         elseif self.onClick then
             self.onClick()
         end
@@ -288,6 +288,8 @@ local function LootTip(l)
     local rolled = l.source == "baton" or l.source == "drumroll" or l.source == "ingot" or l.source == "paymaster" or l.source == "cohort"
     if l.rollType == "DE" then
         t[#t + 1] = "Disenchanted by " .. (l.player or "?") .. "."
+    elseif l.rollType == "BANK" then
+        t[#t + 1] = "For the guild bank: given to " .. (l.player or "?") .. "."
     elseif l.assigned and not l.rollType then
         t[#t + 1] = "Given by the master looter."
     elseif l.assigned then
@@ -311,8 +313,8 @@ local function LootTip(l)
     end
     t[#t + 1] = " "
     t[#t + 1] = "|cff9499a8Click to change who got it or delete it.|r"
-    if l.awarded and not l.allPassed and l.rollType ~= "DE" then
-        t[#t + 1] = "|cff9499a8Right-click to " .. (ns.CountsPlusOne(l) and "remove the +1" or "count it as +1") .. ".|r"
+    if not l.allPassed then
+        t[#t + 1] = "|cff9499a8Right-click: +1, or mark it as disenchanted or guild bank.|r"
     end
     return t
 end
@@ -322,7 +324,9 @@ local function HowText(l)
     if l.allPassed then return Skin.DIM .. "Everyone passed|r" end
     if l.held == "held" then return Skin.WARN .. "Held · to roll|r" end
     if l.held == "de" then return Skin.MUTED .. "Disenchant · to trade|r" end
+    if l.held == "bank" then return Skin.INFO .. "Guild bank · to trade|r" end
     if l.rollType == "DE" then return Skin.MUTED .. "Disenchant|r" end
+    if l.rollType == "BANK" then return Skin.INFO .. "Guild bank|r" end
     local w = ns.WinRollText(l)
     if not w or w == "" then return "" end
     w = w:gsub(" %(assigned%)", ""):gsub("^assigned$", "Assigned")
@@ -336,9 +340,76 @@ end
 -- One raid night
 ------------------------------------------------------------------------
 local FILTER_LABEL = { [4] = "epics", [3] = "rares and up", [2] = "every drop" }
+local LootRowMenu
+-- Besides quality, the loot log can show just one kind of item
+local KIND_FILTER = { bank = "BANK", de = "DE" }
+local function Shows(l, filter)
+    local kind = KIND_FILTER[filter]
+    if kind then return l.rollType == kind end
+    return (l.quality or 4) >= (tonumber(filter) or 4)
+end
+
+-- Right-click a loot line: +1, or say afterwards that it was disenchanted or
+-- went to the guild bank (say you traded it to the disenchanter by hand)
+local function Mark(raid, l, kind, who)
+    if not who then return end
+    local pl = ns.RaidPlayerFor and ns.RaidPlayerFor(raid, who)
+    -- remember how it was, so "not ... after all" can put it back
+    if l.rollType ~= "DE" and l.rollType ~= "BANK" then
+        l.before = { player = l.player, rollType = l.rollType, plusOne = l.plusOne, assigned = l.assigned, winRoll = l.winRoll, awarded = l.awarded }
+    end
+    l.player = pl and pl.name or who
+    l.rollType, l.awarded, l.plusOne, l.assigned = kind, true, false, nil
+    l.winRoll = { choice = kind == "DE" and "disenchanted" or "guild bank" }
+    print(ns.CHAT .. l.itemName .. (kind == "DE" and " marked as disenchanted by " or " marked as guild bank, to ") .. l.player .. ".")
+    ns.RefreshUI()
+end
+
+LootRowMenu = function(row, raid, l)
+    local items = {}
+    local special = l.rollType == "DE" or l.rollType == "BANK"
+    if l.awarded and not special then
+        items[#items + 1] = { text = ns.CountsPlusOne(l) and "Remove the +1" or "Count it as +1", fn = function()
+            l.plusOne = not ns.CountsPlusOne(l)
+            print(string.format("%s%s for %s %s. %s is now +%d tonight.", ns.CHAT, l.itemName, l.player,
+                l.plusOne and "now counts as +1" or "no longer counts as +1",
+                l.player, ns.PlusOneIn(raid, l.player)))
+            ns.RefreshUI()
+        end }
+    end
+    if l.rollType ~= "DE" then
+        items[#items + 1] = { text = "Mark as disenchanted", fn = function()
+            local de = ns.Disenchanter and ns.Disenchanter()
+            if de then Mark(raid, l, "DE", de)
+            else ns.PickDisenchanter(function() Mark(raid, l, "DE", ns.Disenchanter()) end) end
+        end }
+    end
+    if l.rollType ~= "BANK" then
+        items[#items + 1] = { text = "Mark as guild bank", fn = function()
+            local b = ns.Banker and ns.Banker()
+            if b then Mark(raid, l, "BANK", b)
+            else ns.PickBanker(function() Mark(raid, l, "BANK", ns.Banker()) end) end
+        end }
+    end
+    if special then
+        items[#items + 1] = { text = "Not " .. (l.rollType == "DE" and "disenchanted" or "guild bank") .. " after all", fn = function()
+            local b = l.before
+            if b then
+                l.player, l.rollType, l.plusOne, l.assigned, l.winRoll, l.awarded = b.player, b.rollType, b.plusOne, b.assigned, b.winRoll, b.awarded
+                l.before = nil
+            else
+                l.rollType, l.winRoll, l.assigned = nil, { choice = "assigned" }, true
+            end
+            print(ns.CHAT .. l.itemName .. " is " .. (l.player or "?") .. "'s loot again." .. (b and "" or " Click it to change who got it."))
+            ns.RefreshUI()
+        end }
+    end
+    Skin.Menu(row, items)
+end
 
 local function RefreshRaid(raid)
-    local minQ = ns.db.lootFilter or 4
+    local filter = ns.db.lootFilter or 4
+    local minQ = tonumber(filter) or 2
     local epics = 0
     for _, l in ipairs(raid.loot) do if (l.quality or 4) >= 4 then epics = epics + 1 end end
     hp.title:SetText(raid.instance)
@@ -382,18 +453,30 @@ local function RefreshRaid(raid)
     end
     local trash = { name = "Trash", items = {}, trash = true }
     local shown = 0
+    local waiting = 0
     for _, l in ipairs(raid.loot) do
-        if (l.quality or 4) >= minQ then
+        if Shows(l, filter) then
             local g = (l.boss and groups[l.boss]) or trash
             g.items[#g.items + 1] = l
             shown = shown + 1
+            if l.held and l.held ~= "traded" then waiting = waiting + 1 end
         end
     end
     keys[#keys + 1] = "__trash"
     groups.__trash = trash
 
     local i = 0
-    if shown == 0 then
+    if KIND_FILTER[filter] then
+        -- "3 items to the guild bank · 1 still to trade"
+        local what = filter == "bank" and "to the guild bank" or "disenchanted"
+        i = i + 1
+        SetRow(i, "text", { (shown > 0 and "" or Skin.DIM) .. shown .. (shown == 1 and " item " or " items ") .. what
+            .. (waiting > 0 and (Skin.WARN .. "  ·  " .. waiting .. " still to trade|r") or "") .. (shown > 0 and "" or "|r") })
+        if shown == 0 then
+            i = i + 1
+            SetRow(i, "text", { Skin.DIM .. (filter == "bank" and "Nothing went to the guild bank this night." or "Nothing was disenchanted this night.") .. "|r" })
+        end
+    elseif shown == 0 then
         i = i + 1
         SetRow(i, "text", { Skin.DIM .. "No " .. FILTER_LABEL[minQ] .. " recorded this night.|r" })
     end
@@ -423,13 +506,7 @@ local function RefreshRaid(raid)
                     }, {
                         itemID = l.itemID, quality = l.quality,
                         tip = LootTip(l),
-                        onRightClick = (l.awarded and not l.allPassed and l.rollType ~= "DE") and function()
-                            l.plusOne = not ns.CountsPlusOne(l)
-                            print(string.format("%s%s for %s %s. %s is now +%d tonight.", ns.CHAT, l.itemName, l.player,
-                                l.plusOne and "now counts as +1" or "no longer counts as +1",
-                                l.player, ns.PlusOneIn(raid, l.player)))
-                            ns.RefreshUI()
-                        end or nil,
+                        onRightClick = (not l.allPassed) and function(row) LootRowMenu(row, raid, l) end or nil,
                         onClick = function()
                             local dialog = StaticPopup_Show("BATON_EDIT_LOOT", l.itemName)
                             if dialog then
@@ -555,7 +632,7 @@ local function RefreshPlayerSide(stats, nights)
     end
     for _, h in ipairs(items) do
         local l = h.entry
-        local how = l.rollType == "DE" and "disenchanted" or l.rollType or (l.winRoll and l.winRoll.choice) or (l.assigned and "given") or ""
+        local how = (l.rollType == "DE" and "disenchanted") or (l.rollType == "BANK" and "guild bank") or l.rollType or (l.winRoll and l.winRoll.choice) or (l.assigned and "given") or ""
         e[#e + 1] = { text = "|cff" .. (QCOLOR[l.quality or 4] or "ffffff") .. (l.itemName or "?") .. "|r"
             .. ((l.count or 1) > 1 and (Skin.MUTED .. " ×" .. l.count .. "|r") or ""),
             sub = Skin.MUTED .. ShortDate(h.raid.started) .. (how ~= "" and (" · " .. how) or "") .. "|r", itemID = l.itemID }
@@ -681,7 +758,8 @@ function Refresh()
     if full then hp.empty:Hide() end
     hp.title:ClearAllPoints()
     hp.title:SetPoint("TOPLEFT", left, -64)
-    hp.title:SetPoint("RIGHT", win, "RIGHT", -230, 0)
+    -- leave room for the filter chips on the right of a raid night
+    hp.title:SetPoint("RIGHT", win, "RIGHT", view == "raids" and -380 or -230, 0)
     hp.card:ClearAllPoints()
     hp.card:SetPoint("TOPLEFT", left, view == "players" and -132 or -132)
     hp.card:SetPoint("BOTTOMRIGHT", view == "players" and -258 or -18, view == "players" and 16 or 60)
@@ -708,8 +786,8 @@ function Refresh()
     hp.listContent:SetHeight(math.max(1, #list) * 56)
     hp.empty:SetShown(#list == 0 and not full)
 
-    local minQ = ns.db.lootFilter or 4
-    for q, chip in pairs(hp.chips) do chip:SetSelected(q == minQ) chip:SetShown(view == "raids") end
+    local filter = ns.db.lootFilter or 4
+    for q, chip in pairs(hp.chips) do chip:SetSelected(q == filter) chip:SetShown(view == "raids") end
 
     local raid = selectedId and ns.db.raids[selectedId]
     local page = view == "settings" or view == "test"
@@ -788,6 +866,37 @@ local function PlaceControl(card, ctrl, top, dy)
     ctrl:SetPoint("TOPRIGHT", card, "TOPRIGHT", -16, top + (dy or 3))
 end
 
+-- A "who it goes to" row: DE items go to X [Change] [Clear]
+local function PersonRow(card, label, onChange, onClear)
+    local _, d, top = CardRow(card, label, "", 146)
+    local clear = Skin.Button(card, "Clear", 58, 26, "ghost")
+    PlaceControl(card, clear, top, 5)
+    clear:SetScript("OnClick", onClear)
+    local change = Skin.Button(card, "Change", 80, 26)
+    change:SetPoint("RIGHT", clear, "LEFT", -6, 0)
+    change:SetScript("OnClick", function()
+        if IsInGroup() then onChange() else print(ns.CHAT .. "join your group first, or use the command shown.") end
+    end)
+    return d, clear
+end
+
+local function Chips(card, values, label, width, gap, onPick)
+    local chips, prev = {}, nil
+    for _, v in ipairs(values) do
+        local chip = Skin.Chip(card, label(v))
+        chip:SetWidth(width)
+        if prev then chip:SetPoint("LEFT", prev, "RIGHT", gap, 0) else chip:SetPoint("TOPLEFT", 16, card.y) end
+        chip:SetScript("OnClick", function() onPick(v) end)
+        chips[v] = chip
+        prev = chip
+    end
+    card.y = card.y - 40
+    return chips, prev
+end
+
+-- Settings: two columns. Left: the raid leader's (roll-offs, master loot,
+-- who DE and the guild bank go to, the raid bar). Right: loot frames for
+-- everyone (the roll popup, group loot rows, size and sounds).
 local function CreateSettingsPage(parent)
     local page = CreateFrame("Frame", nil, parent)
     local scroll = Skin.Scroll(page)
@@ -797,75 +906,45 @@ local function CreateSettingsPage(parent)
     c:SetSize(700, 420)
     scroll:SetScrollChild(c)
     page.content = c
+    local top, prev
 
-    -- Left column ------------------------------------------------------
-    local rolls = SectionCard(c, "Roll-offs", "raid leader")
-    rolls:SetPoint("TOPLEFT", 0, 0)
-    rolls:SetPoint("RIGHT", c, "CENTER", -7, 0)
-    CardRow(rolls, "Roll time", "How long raiders have to /roll.", 0, 34)
-    page.timeChips = {}
-    local prev
-    for _, s in ipairs(ROLL_TIMES) do
-        local chip = Skin.Chip(rolls, s .. "s")
-        chip:SetWidth(46)
-        if prev then chip:SetPoint("LEFT", prev, "RIGHT", 6, 0) else chip:SetPoint("TOPLEFT", 16, rolls.y) end
-        chip:SetScript("OnClick", function() ns.db.rollSeconds = s ns.RefreshUI() end)
-        page.timeChips[s] = chip
-        prev = chip
-    end
-    page.timeOther = Skin.Text(rolls, Skin.FontSmall)
+    -- Left: Raid loot --------------------------------------------------
+    local loot = SectionCard(c, "Raid loot", "raid leader")
+    loot:SetPoint("TOPLEFT", 0, 0)
+    loot:SetPoint("RIGHT", c, "CENTER", -7, 0)
+    CardRow(loot, "Roll time", "How long raiders have to /roll.", 0, 34)
+    page.timeChips, prev = Chips(loot, ROLL_TIMES, function(v) return v .. "s" end, 46, 6,
+        function(v) ns.db.rollSeconds = v ns.RefreshUI() end)
+    page.timeOther = Skin.Text(loot, Skin.FontSmall)
     page.timeOther:SetPoint("LEFT", prev, "RIGHT", 10, 0)
-    rolls.y = rolls.y - 40
-    local _, _, top = CardRow(rolls, "Alt+click to roll off", "Alt+click an item in your bags or the loot window.", 40)
-    page.altRoll = Skin.Toggle(rolls, function(on) ns.db.altRoll = on end)
-    PlaceControl(rolls, page.altRoll, top)
-    rolls:SetHeight(-rolls.y + 4)
+    _, _, top = CardRow(loot, "Master loot window", "Roll, Give and DE when you loot a boss.", 40)
+    page.mlPanel = Skin.Toggle(loot, function(on) ns.db.mlPanel = on end)
+    PlaceControl(loot, page.mlPanel, top)
+    _, _, top = CardRow(loot, "Keep loot for the end", "Epics come to you; hand them out at the end with /ba held.", 40)
+    page.keepLoot = Skin.Toggle(loot, function(on) ns.db.keepLoot = on if ns.RefreshHeld then ns.RefreshHeld() end end)
+    PlaceControl(loot, page.keepLoot, top)
+    page.de, page.deClear = PersonRow(loot, "Disenchanter", function() ns.PickDisenchanter() end, function() ns.SetDisenchanter(nil) end)
+    page.bank, page.bankClear = PersonRow(loot, "Guild banker", function() ns.PickBanker() end, function() ns.SetBanker(nil) end)
+    _, _, top = CardRow(loot, "Alt+click to roll off", "Alt+click an item in your bags or the loot window.", 40)
+    page.altRoll = Skin.Toggle(loot, function(on) ns.db.altRoll = on end)
+    PlaceControl(loot, page.altRoll, top)
+    loot:SetHeight(-loot.y + 4)
 
-    local ml = SectionCard(c, "Master loot", "raid leader")
-    ml:SetPoint("TOPLEFT", rolls, "BOTTOMLEFT", 0, -14)
-    ml:SetPoint("RIGHT", c, "CENTER", -7, 0)
-    _, _, top = CardRow(ml, "Master loot panel", "Roll, Give and DE beside the loot window.", 40)
-    page.mlPanel = Skin.Toggle(ml, function(on) ns.db.mlPanel = on end)
-    PlaceControl(ml, page.mlPanel, top)
-    _, page.de, top = CardRow(ml, "Disenchanter", "", 146)
-    local clear = Skin.Button(ml, "Clear", 58, 26, "ghost")
-    PlaceControl(ml, clear, top, 5)
-    clear:SetScript("OnClick", function() ns.SetDisenchanter(nil) end)
-    page.deClear = clear
-    local change = Skin.Button(ml, "Change", 80, 26)
-    change:SetPoint("RIGHT", clear, "LEFT", -6, 0)
-    change:SetScript("OnClick", function()
-        if IsInGroup() then ns.PickDisenchanter() else
-            print(ns.CHAT .. "join your group first, or type /ba de <name>.")
-        end
+    -- Left: Raid bar ---------------------------------------------------
+    local rb = SectionCard(c, "Raid bar", "leader / assist")
+    rb:SetPoint("TOPLEFT", loot, "BOTTOMLEFT", 0, -14)
+    rb:SetPoint("RIGHT", c, "CENTER", -7, 0)
+    _, _, top = CardRow(rb, "Show the raid bar", "Ready, Roles, Pull, Break and raid markers.", 40)
+    page.raidBar = Skin.Toggle(rb, function(on)
+        if on ~= (ns.db.raidBar ~= false) then ns.ToggleRaidBar() end
     end)
-    ml:SetHeight(-ml.y + 4)
+    PlaceControl(rb, page.raidBar, top)
+    CardRow(rb, "Pull time", "Right-click Pull on the bar to change it there too.", 0, 34)
+    page.pullChips = Chips(rb, { 5, 10, 15 }, function(v) return v .. "s" end, 46, 6,
+        function(v) ns.db.pullSeconds = v if ns.RefreshRaidBar then ns.RefreshRaidBar() end ns.RefreshUI() end)
+    rb:SetHeight(-rb.y + 4)
 
-    local look = SectionCard(c, "Look", "loot frames")
-    look:SetPoint("TOPLEFT", ml, "BOTTOMLEFT", 0, -14)
-    look:SetPoint("RIGHT", c, "CENTER", -7, 0)
-    CardRow(look, "Size", "Roll bar, roll popup, Loot rolls and the roll windows.", 0, 34)
-    page.scaleChips = {}
-    local prevS
-    for _, v in ipairs({ 0.8, 0.9, 1, 1.1, 1.25, 1.4 }) do
-        local chip = Skin.Chip(look, math.floor(v * 100 + 0.5) .. "%")
-        chip:SetWidth(46)
-        if prevS then chip:SetPoint("LEFT", prevS, "RIGHT", 4, 0) else chip:SetPoint("TOPLEFT", 16, look.y) end
-        chip:SetScript("OnClick", function()
-            ns.db.lootScale = v
-            Skin.ApplyLootScale()
-            ns.RefreshUI()
-        end)
-        page.scaleChips[v] = chip
-        prevS = chip
-    end
-    look.y = look.y - 40
-    _, _, top = CardRow(look, "Sounds", "A soft chime when there's loot to roll on, and when you win.", 40)
-    page.sounds = Skin.Toggle(look, function(on) ns.db.lootSounds = on end)
-    PlaceControl(look, page.sounds, top)
-    look:SetHeight(-look.y + 4)
-
-    -- Right column -----------------------------------------------------
+    -- Right: Roll popup (raiders) --------------------------------------
     local raider = SectionCard(c, "Roll popup", "everyone")
     raider:SetPoint("TOPLEFT", c, "TOP", 7, 0)
     raider:SetPoint("RIGHT", c, "RIGHT", 0, 0)
@@ -874,6 +953,7 @@ local function CreateSettingsPage(parent)
     PlaceControl(raider, page.rollPopup, top)
     raider:SetHeight(-raider.y + 4)
 
+    -- Right: Group loot ------------------------------------------------
     local group = SectionCard(c, "Group loot", "dungeons")
     group:SetPoint("TOPLEFT", raider, "BOTTOMLEFT", 0, -14)
     group:SetPoint("RIGHT", c, "RIGHT", 0, 0)
@@ -889,70 +969,45 @@ local function CreateSettingsPage(parent)
     page.reload = Skin.Button(group, "Reload", 66, 24, "primary")
     page.reload:SetPoint("RIGHT", page.groupRolls, "LEFT", -10, 0)
     page.reload:SetScript("OnClick", function() ReloadUI() end)
-    _, _, top = CardRow(group, "Position", "Show sample rows and drag them where you want.", 100)
-    local move = Skin.Button(group, "Move rows", 100, 26)
-    PlaceControl(group, move, top, 5)
-    move:SetScript("OnClick", function() ns.ToggleSampleRolls() end)
-    _, _, top = CardRow(group, "Lock in place", "Stop the roll bar and Loot rolls from being dragged.", 40)
+    -- position and lock in one row: drag the sample rows, then lock them
+    _, _, top = CardRow(group, "Position", "Drag the sample rows where you want them, then lock.", 150)
     page.rollsLock = Skin.Toggle(group, function(on) ns.db.rollsLocked = on end)
     PlaceControl(group, page.rollsLock, top)
-    _, _, top = CardRow(group, "Loot rolls", "Every roll this run: your pick, who won and the rolls. Only opens when you ask: /loot or here.", 100)
+    local move = Skin.Button(group, "Move rows", 92, 26)
+    move:SetPoint("RIGHT", page.rollsLock, "LEFT", -10, 0)
+    move:SetScript("OnClick", function() ns.ToggleSampleRolls() end)
+    _, _, top = CardRow(group, "Loot rolls", "Every roll this run and who won. Also /loot.", 100)
     local openRolls = Skin.Button(group, "Open", 100, 26)
     PlaceControl(group, openRolls, top, 5)
     openRolls:SetScript("OnClick", function() ns.ToggleRollsWindow(true) end)
     group:SetHeight(-group.y + 4)
 
-    local rb = SectionCard(c, "Raid bar", "leader / assist")
-    rb:SetPoint("TOPLEFT", group, "BOTTOMLEFT", 0, -14)
-    rb:SetPoint("RIGHT", c, "RIGHT", 0, 0)
-    _, _, top = CardRow(rb, "Show the raid bar", "Ready check, pull, loot method, target and ground markers.", 40)
-    page.raidBar = Skin.Toggle(rb, function(on)
-        if on ~= (ns.db.raidBar ~= false) then ns.ToggleRaidBar() end
-    end)
-    PlaceControl(rb, page.raidBar, top)
-    CardRow(rb, "Pull time", "Right-click Pull on the bar to change it there too.", 0, 34)
-    page.pullChips = {}
-    local prevP
-    for _, v in ipairs({ 5, 10, 15 }) do
-        local chip = Skin.Chip(rb, v .. "s")
-        chip:SetWidth(46)
-        if prevP then chip:SetPoint("LEFT", prevP, "RIGHT", 6, 0) else chip:SetPoint("TOPLEFT", 16, rb.y) end
-        chip:SetScript("OnClick", function() ns.db.pullSeconds = v if ns.RefreshRaidBar then ns.RefreshRaidBar() end ns.RefreshUI() end)
-        page.pullChips[v] = chip
-        prevP = chip
-    end
-    rb.y = rb.y - 40
-    rb:SetHeight(-rb.y + 4)
+    -- Right: Look ------------------------------------------------------
+    local look = SectionCard(c, "Look", "loot frames")
+    look:SetPoint("TOPLEFT", group, "BOTTOMLEFT", 0, -14)
+    look:SetPoint("RIGHT", c, "RIGHT", 0, 0)
+    CardRow(look, "Size", "Roll bar, roll popup, Loot rolls and the roll windows.", 0, 34)
+    page.scaleChips = Chips(look, { 0.8, 0.9, 1, 1.1, 1.25, 1.4 }, function(v) return math.floor(v * 100 + 0.5) .. "%" end, 46, 4,
+        function(v) ns.db.lootScale = v Skin.ApplyLootScale() ns.RefreshUI() end)
+    _, _, top = CardRow(look, "Sounds", "A soft chime when there's loot to roll on, and when you win.", 40)
+    page.sounds = Skin.Toggle(look, function(on) ns.db.lootSounds = on end)
+    PlaceControl(look, page.sounds, top)
+    local help = Skin.Text(look, Skin.FontSmall)
+    help:SetPoint("TOPLEFT", 16, look.y - 4)
+    help:SetText(Skin.MUTED .. "All commands: |r" .. Skin.ACCENT .. "/ba help|r")
+    look.y = look.y - 26
+    look:SetHeight(-look.y + 4)
 
-    local keys = SectionCard(c, "Shortcuts")
-    keys:SetPoint("TOPLEFT", rb, "BOTTOMLEFT", 0, -14)
-    keys:SetPoint("RIGHT", c, "RIGHT", 0, 0)
-    local lines = {
-        { "/ba", "open this window" },
-        { "/ba roll [item]", "roll off an item" },
-        { "/loot", "Loot rolls (group loot)" },
-        { "/ba de <name>", "set the disenchanter" },
-        { "/ba test", "Test mode" },
-        { "/ba bar", "raid bar on/off" },
-    }
-    for _, l in ipairs(lines) do
-        local t = Skin.Text(keys, Skin.FontSmall)
-        t:SetPoint("TOPLEFT", 16, keys.y)
-        t:SetText(Skin.ACCENT .. l[1] .. "|r  " .. l[2])
-        keys.y = keys.y - 18
-    end
-    keys:SetHeight(-keys.y + 10)
-
-    page.cols = { rolls, ml, raider, group, keys, look, rb }
+    page.left = { loot, rb }
+    page.right = { raider, group, look }
     return page
 end
 
 function RefreshSettings()
     local page = hp.settingsPage
     page.content:SetWidth(math.max(600, (win:GetWidth() or DEFAULT_W) - 36 - 18))
-    local left = page.cols[1]:GetHeight() + page.cols[2]:GetHeight() + page.cols[6]:GetHeight() + 28
-    local right = page.cols[3]:GetHeight() + page.cols[4]:GetHeight() + page.cols[5]:GetHeight() + page.cols[7]:GetHeight() + 42
-    page.content:SetHeight(math.max(left, right) + 4)
+    local function Sum(list) local h = 0 for _, card in ipairs(list) do h = h + card:GetHeight() + 14 end return h end
+    page.content:SetHeight(math.max(Sum(page.left), Sum(page.right)) + 4)
 
     local secs = ns.db.rollSeconds or 20
     local listed = false
@@ -967,6 +1022,7 @@ function RefreshSettings()
         and (Skin.WARN .. "Reload to bring back the game's roll popups.|r")
         or "Small rows instead of the game's roll popups.")
     page.mlPanel:SetChecked(ns.db.mlPanel ~= false)
+    page.keepLoot:SetChecked(ns.db.keepLoot == true)
     page.rollsLock:SetChecked(ns.db.rollsLocked == true)
     local sc = tonumber(ns.db.lootScale) or 1
     for v, chip in pairs(page.scaleChips) do chip:SetSelected(math.abs(v - sc) < 0.01) end
@@ -974,14 +1030,17 @@ function RefreshSettings()
     page.raidBar:SetChecked(ns.db.raidBar ~= false)
     local ps = tonumber(ns.db.pullSeconds) or 10
     for v, chip in pairs(page.pullChips) do chip:SetSelected(v == ps) end
-    local de = ns.Disenchanter and ns.Disenchanter()
-    if de then
-        local _, class = UnitClass(de)
-        page.de:SetText("DE items go to " .. ns.ColorName(de, class))
-    else
-        page.de:SetText(Skin.WARN .. "Not set.|r DE items need someone to go to.")
+    local function Who(fs, clear, name, what, cmd)
+        if name then
+            local _, class = UnitClass(name)
+            fs:SetText(what .. " go to " .. ns.ColorName(name, class))
+        else
+            fs:SetText(Skin.WARN .. "Not set.|r " .. Skin.MUTED .. cmd .. "|r")
+        end
+        clear:SetEnabled(name ~= nil)
     end
-    page.deClear:SetEnabled(de ~= nil)
+    Who(page.de, page.deClear, ns.Disenchanter and ns.Disenchanter(), "DE items", "/ba de <name>")
+    Who(page.bank, page.bankClear, ns.Banker and ns.Banker(), "Guild bank items", "/ba bank <name>")
 end
 
 ------------------------------------------------------------------------
@@ -1222,9 +1281,11 @@ local function CreateWindow()
 
     hp.chips = {}
     local last
-    for _, q in ipairs({ 2, 3, 4 }) do -- right to left: All, Rare+, Epic+
-        local chip = Skin.Chip(win, q == 4 and "Epic+" or (q == 3 and "Rare+" or "All"))
-        if last then chip:SetPoint("RIGHT", last, "LEFT", -6, 0) else chip:SetPoint("TOPRIGHT", -18, -66) end
+    -- right to left: All, Rare+, Epic+, then Disenchanted and Guild bank
+    local CHIP_TEXT = { [2] = "All", [3] = "Rare+", [4] = "Epic+", de = "Disenchanted", bank = "Guild bank" }
+    for n, q in ipairs({ 2, 3, 4, "de", "bank" }) do
+        local chip = Skin.Chip(win, CHIP_TEXT[q])
+        if last then chip:SetPoint("RIGHT", last, "LEFT", n == 4 and -14 or -6, 0) else chip:SetPoint("TOPRIGHT", -18, -66) end
         chip:SetScript("OnClick", function() ns.db.lootFilter = q Refresh() end)
         hp.chips[q] = chip
         last = chip
@@ -1317,7 +1378,9 @@ local function CreateWindow()
     hp.discordBtn:SetScript("OnClick", function()
         local raid = selectedId and ns.db.raids[selectedId]
         if not raid then return end
-        ns.ShowExport(ns.DiscordLootLog(raid, 2), "Loot log: " .. raid.date .. " " .. raid.instance,
+        local kind = KIND_FILTER[ns.db.lootFilter]
+        ns.ShowExport(ns.DiscordLootLog(raid, 2, kind),
+            (kind == "BANK" and "Guild bank: " or kind == "DE" and "Disenchanted: " or "Loot log: ") .. raid.date .. " " .. raid.instance,
             "Copy with Ctrl+C (Cmd+C on Mac) and paste into Discord. Long logs come in parts: paste each one.")
     end)
     hp.cardBtn = Skin.Button(win, "Loot card", 110, 32)

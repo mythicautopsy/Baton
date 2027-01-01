@@ -53,9 +53,9 @@ Loot rolls and raid leading for WoW Forever, in one light addon. Roll off items 
 
 ### Held loot (hand out loot at the end of the raid)
 
-- Turn on **Keep loot for the end**: right-click the raid bar's grip, the switch in the Held loot window, or `/ba held on`. As master looter, everything at or above your threshold then comes to you when you loot a boss, and Baton logs it as held.
+- Turn on **Keep loot for the end**: right-click the raid bar's grip, the switch in the Held loot window, or `/ba held on`. As master looter in a raid Baton is recording, everything at or above your threshold then comes to you when you loot a boss, and Baton logs it as held. (In dungeons or the open world, master loot works as usual.)
 - `/ba held` (or the "held" tab on top of the raid bar) opens the list: each item, its boss, how long it can still be traded, and its status (waiting, rolling, won, DE, traded). You get a warning in chat when an item has 20 minutes of trade time left.
-- **Roll next** starts the next roll-off, oldest item first. **Roll** and **DE** on a row do one item. Right-click a row to give it to someone, put it back to waiting, mark it traded, or keep it. `/ba held next` and `/ba held post` work too.
+- **Roll next** starts the next roll-off, oldest item first. On each row, **Roll** rolls it off, **DE** sends it to your disenchanter, and **Bank** sends it to your guild banker (for BoEs and the like; set them by right-clicking a player → **Set as guild banker**, or `/ba bank <name>`). Guild bank items are logged as guild bank, not as the banker's loot. You can also mark an item afterwards: right-click it in the loot log → **Mark as disenchanted** or **Mark as guild bank**. In the loot log, the **Guild bank** and **Disenchanted** chips show just those items for a night, and **Loot for Discord** then copies only that list. Right-click a row to give it to someone, put it back to waiting, mark it traded, or keep it. `/ba held next` and `/ba held post` work too.
 - **Post list in raid** posts every waiting item in raid chat.
 - Open a trade with a winner, or your disenchanter, and Baton puts their items in (6 per trade). When the trade completes, the loot log shows who really got each item.
 

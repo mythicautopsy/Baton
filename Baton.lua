@@ -136,29 +136,19 @@ end
 ------------------------------------------------------------------------
 -- Slash commands
 ------------------------------------------------------------------------
+-- Grouped and short; switches that live in Settings aren't repeated here
+-- (they still work: /ba rollpopup, /ba mlpanel, /ba altroll, /ba scale, /ba rolls toggle).
 local HELP = {
-    "/ba (or /baton) - open the loot log",
-    "/ba roll [item] - roll off an item (or Alt+click it)",
-    "/ba roll <5-120> - how long roll-offs last (now %ds)",
-    "/ba settings - settings",
-    "/loot - open or close the Loot rolls table (same as /ba rolls)",
-    "/ba card - loot card of the latest night, to screenshot for Discord",
-    "/ba bar - raid bar on/off (ready check, pull, loot method, target and ground markers)",
-    "/ba ready - ready check, with a window of everyone's answer and role",
-    "/ba roles - the raid check window; /ba roles check - a role check",
-    "/ba break [minutes] - start a break timer (again: end it)",
-    "/ba ml [epic|rare|green] - master loot (you); /ba group - group loot",
-    "/ba held - loot you're holding for the end of the raid (on/off: keep loot; next: roll next; post: post the list)",
-    "/ba test - Test mode: practise a raid roll-off, the roll popup, group loot or master loot",
-    "/ba testroll - practice roll-off on your own",
-    "/ba de <name> - set the disenchanter (or target them and type /ba de)",
-    "/ba rolls - Loot rolls: every roll this run, who won and everyone's rolls",
-    "/ba rolls toggle - Need/Greed/Pass rows for group loot on/off",
-    "/ba rolls test - sample rows, to see and move them",
-    "/ba rollpopup - roll popup on/off",
-    "/ba mlpanel - master loot panel on/off",
-    "/ba altroll - Alt+click to roll off on/off",
-    "/ba scale <0.6-1.5> - window size",
+    "|cff9499a8Loot|r",
+    "/ba - the loot log  ·  /ba settings  ·  /ba test (practise)",
+    "/ba roll [item] - roll off an item (or Alt+click it)  ·  /ba roll <5-120> - roll time (now %ds)",
+    "/ba held - loot you're holding for the end (on / off / next / post)",
+    "/ba card - loot card to screenshot  ·  /loot - Loot rolls (group loot)",
+    "/ba de <name> - disenchanter  ·  /ba bank <name> - guild banker",
+    "|cff9499a8Raid leading|r",
+    "/ba ready - ready check  ·  /ba roles check - role check  ·  /ba roles - the window",
+    "/ba break [minutes] - break timer  ·  /ba ml [epic|rare|green] - master loot  ·  /ba group - group loot",
+    "/ba bar - raid bar on/off",
 }
 
 SLASH_BATON1 = "/baton"
@@ -215,6 +205,11 @@ SlashCmdList.BATON = function(msg)
             ns.PostHeldList()
         else
             ns.ToggleHeld()
+        end
+    elseif cmd == "bank" or cmd == "banker" then
+        local name = rawArg ~= "" and rawArg or (UnitExists("target") and UnitIsPlayer("target") and UnitName("target")) or nil
+        if name then ns.SetBanker(name) else
+            print(ns.CHAT .. "guild banker: " .. (ns.Banker() or "not set") .. ". /ba bank <name>, or target them and type /ba bank.")
         end
     elseif cmd == "ml" or cmd == "master" then
         local q = ({ epic = 4, rare = 3, blue = 3, green = 2, uncommon = 2 })[arg or ""]

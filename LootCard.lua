@@ -35,8 +35,8 @@ local function HowLine(raid, l)
     if l.held == "held" then return Skin.WARN .. "Held · to roll|r" end
     local pl = ns.RaidPlayerFor and ns.RaidPlayerFor(raid, l.player)
     local who = ns.ColorName(Short(l.player), pl and pl.class)
-    if l.rollType == "DE" then
-        return Skin.MUTED .. "by |r" .. who .. Skin.MUTED .. "  ·  " .. (l.boss or "Trash") .. "|r"
+    if l.rollType == "DE" or l.rollType == "BANK" then
+        return Skin.MUTED .. (l.rollType == "BANK" and "to |r" or "by |r") .. who .. Skin.MUTED .. "  ·  " .. (l.boss or "Trash") .. "|r"
     end
     local w = ns.WinRollText(l)
     if w then
@@ -56,17 +56,19 @@ local function Groups(raid, minQ)
     end
     local trash = { title = "Trash", items = {} }
     local de = { title = "Disenchanted", items = {}, de = true }
+    local bank = { title = "Guild bank", items = {}, de = true }
     local counts, total = {}, 0
     for _, l in ipairs(raid.loot or {}) do
         local q = l.quality or 4
         if q >= minQ then
-            local g = (l.rollType == "DE" and de) or (l.boss and groups[l.boss]) or trash
+            local g = (l.rollType == "DE" and de) or (l.rollType == "BANK" and bank) or (l.boss and groups[l.boss]) or trash
             g.items[#g.items + 1] = l
             counts[q] = (counts[q] or 0) + 1
             total = total + 1
         end
     end
     order[#order + 1] = trash
+    order[#order + 1] = bank
     order[#order + 1] = de
     local out = {}
     for _, g in ipairs(order) do

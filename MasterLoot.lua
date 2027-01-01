@@ -185,6 +185,25 @@ function ns.MarkDisenchantGive(raid, entry)
     return true
 end
 
+------------------------------------------------------------------------
+-- Guild banker: who guild bank items (BoEs and the like) go to
+------------------------------------------------------------------------
+function ns.Banker()
+    local raid = ns.CurrentRaid and ns.CurrentRaid()
+    return (raid and raid.banker) or ns.db.banker
+end
+
+function ns.SetBanker(name)
+    name = name and ns.Trim(name)
+    if name == "" then name = nil end
+    ns.db.banker = name
+    local raid = ns.CurrentRaid and ns.CurrentRaid()
+    if raid then raid.banker = name end
+    print(ns.CHAT .. (name and ("guild banker set to " .. name .. ".") or "guild banker cleared."))
+    if ns.RefreshHeld then ns.RefreshHeld() end
+    if ns.RefreshUI then ns.RefreshUI() end
+end
+
 function ns.SetDisenchanter(name)
     name = name and ns.Trim(name)
     if name == "" then name = nil end
@@ -348,6 +367,13 @@ function ns.PickPlayer(title, onPick)
     ShowPicker(title or "Pick a player", GroupPeople(), onPick)
 end
 
+function ns.PickBanker(andThen)
+    ShowPicker("Guild banker", GroupPeople(), function(p)
+        ns.SetBanker(p.name)
+        if andThen then andThen() end
+    end)
+end
+
 function ns.PickDisenchanter(andThen)
     ShowPicker("Disenchanter", GroupPeople(), function(p)
         ns.SetDisenchanter(p.name)
@@ -371,6 +397,12 @@ local function AddDisenchanterToMenu(_, root, ctx)
         root:CreateButton("Stop being disenchanter", function() ns.SetDisenchanter(nil) end)
     else
         root:CreateButton("Set as disenchanter", function() ns.SetDisenchanter(name) end)
+    end
+    local bank = ns.Banker()
+    if bank and ns.FirstName(bank) == ns.FirstName(name) then
+        root:CreateButton("Stop being guild banker", function() ns.SetBanker(nil) end)
+    else
+        root:CreateButton("Set as guild banker", function() ns.SetBanker(name) end)
     end
 end
 
@@ -1094,8 +1126,11 @@ end
 ------------------------------------------------------------------------
 local keeping = false
 local tried = {} -- [slot] = { itemID, entry } this loot window
-local function KeepNext(tries)
-    if not ns.IsMasterLooter() or testML or (tries or 0) > 40 then keeping = false return end
+local keepGen = 0 -- which loot window a pending step belongs to
+local function Recording() return ns.CurrentRaid and ns.CurrentRaid() ~= nil end
+local function KeepNext(tries, gen)
+    if gen ~= keepGen then return end -- that loot window is gone
+    if not ns.IsMasterLooter() or testML or (tries or 0) > 40 or not Recording() then keeping = false return end
     local me = UnitName("player")
     local items = LootItems()
     -- Still there after we gave it: bags full, or not allowed
@@ -1119,9 +1154,12 @@ local function KeepNext(tries)
             for _, c in ipairs(Candidates(it.slot)) do
                 if SameName(c.name, me) then
                     local ok = pcall(GiveMasterLoot, it.slot, c.index)
-                    tried[it.slot] = { itemID = it.itemID,
-                        entry = ok and ns.RecordHeld and ns.RecordHeld(it.link, it.itemID, it.quality) or nil }
-                    C_Timer.After(0.35, function() KeepNext((tries or 0) + 1) end)
+                    local entry = ok and ns.RecordHeld and ns.RecordHeld(it.link, it.itemID, it.quality) or nil
+                    if ok and not entry then
+                        print(ns.CHAT .. "kept " .. it.link .. " but couldn't add it to Held loot. It's in your bags.")
+                    end
+                    tried[it.slot] = { itemID = it.itemID, entry = entry }
+                    C_Timer.After(0.35, function() KeepNext((tries or 0) + 1, gen) end)
                     return
                 end
             end
@@ -1129,7 +1167,7 @@ local function KeepNext(tries)
         end
     end
     if waiting then
-        C_Timer.After(0.4, function() KeepNext((tries or 0) + 1) end)
+        C_Timer.After(0.4, function() KeepNext((tries or 0) + 1, gen) end)
         return
     end
     keeping = false
@@ -1146,15 +1184,26 @@ end
 
 function ns.KeepingLoot() return ns.db.keepLoot and ns.IsMasterLooter() end
 
+local warnedWhere
 function ns.OnLootOpened()
     if ns.db.keepLoot and ns.IsMasterLooter() and not testML then
-        -- Keep it all for the end; nothing to hand out now
-        if not keeping and #LootItems() > 0 then
-            keeping = true
-            for k in pairs(tried) do tried[k] = nil end
-            KeepNext(0)
+        if Recording() then
+            -- Keep it all for the end; nothing to hand out now
+            if not keeping and #LootItems() > 0 then
+                keeping = true
+                keepGen = keepGen + 1
+                for k in pairs(tried) do tried[k] = nil end
+                KeepNext(0, keepGen)
+            end
+            return
         end
-        return
+        -- Not recording a raid (a dungeon, the open world): Held loot couldn't
+        -- list it, so hand out as usual. Say so once per place.
+        local where = (GetInstanceInfo and ns.SafeCall(GetInstanceInfo)) or "here"
+        if warnedWhere ~= where then
+            warnedWhere = where
+            print(ns.CHAT .. "Keep loot for the end only works in a raid Baton is recording. Here the master loot window works as usual.")
+        end
     end
     if ns.db.mlPanel == false or not ns.IsMasterLooter() then return end
     if not panel then CreatePanel() end
@@ -1172,6 +1221,9 @@ end
 
 function ns.OnLootClosed()
     if testML then return end -- the test panel stays until you close it
+    -- Stop keeping from this window; a give already sent still arrives and is logged
+    keepGen, keeping = keepGen + 1, false
+    for k in pairs(tried) do tried[k] = nil end
     if panel then panel:Hide() end
     if picker then picker:Hide() end
     -- A roll-off still running: keep it in its own small window so you can award it

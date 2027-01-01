@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.8
+
+- Fixed: **Keep loot for the end** took items even where Baton isn't recording a raid (a dungeon, the open world), so they never showed up in Held loot. It now only keeps loot in a raid Baton is recording; anywhere else the master loot window works as usual and Baton says so once.
+- Fixed: looting two bosses quickly that dropped the same item could drop the first one from Held loot.
+- Held loot: right-click a waiting item that isn't in your bags for **Remove (not in my bags)**.
+- Fixed: Held loot showed winners' names in lower case ("Won · bun").
+- **Guild bank:** each held item now has **Roll**, **DE** and **Bank**. Bank sends it to your guild banker (for BoEs and the like): right-click a player and choose **Set as guild banker**, or `/ba bank <name>`. Like DE, it goes in when you open a trade with them, and it's logged as guild bank (a Guild bank section in the loot card and Discord export), never as the banker's own loot and never +1. The Held loot window shows who DE and the bank go to.
+- **Mark it afterwards:** right-click any line in the loot log for **Mark as disenchanted** or **Mark as guild bank** (say you traded it to your disenchanter by hand). It moves to your disenchanter or banker, stops counting as anyone's loot or +1, and shows under the Disenchanted / Guild bank chips. **Not disenchanted after all** puts it back the way it was. The same menu still has the +1 switch.
+- **Loot log filters:** next to Epic+, Rare+ and All, a night can now show just **Guild bank** or just **Disenchanted** items, with a count at the top (and how many are still to trade). **Loot for Discord** then copies only that list, e.g. "Guild bank deposits · Hyjal Summit".
+- **Tidier Settings.** Two columns now: on the left what the raid leader sets (**Raid loot**: roll time, master loot window, **Keep loot for the end**, the **Disenchanter** and the **Guild banker**, Alt+click; then the **Raid bar**), on the right what everyone sees (roll popup, group loot rows, size and sounds). The guild banker and Keep loot can now be set here too. Moving and locking the group loot rows is one row instead of two, and the Shortcuts card is gone (`/ba help`).
+- `/ba help` is shorter and grouped into Loot and Raid leading. Switches that live in Settings aren't listed any more, but they still work.
+
 ## 1.0.7
 
 - `/ba` is short for `/baton`, and every Baton command and message now uses it: `/ba held`, `/ba card`, `/ba break 10`. If another addon already uses `/ba`, Baton says so once and `/baton` still works.

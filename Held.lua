@@ -5,6 +5,7 @@
 --   "held"   waiting to be rolled (logged as yours, not counted as an item)
 --   "won"    rolled off or given: entry.player is the winner, trade it to them
 --   "de"     marked for disenchant: entry.player is the disenchanter
+--   "bank"   for the guild bank (BoEs and the like): entry.player is the banker
 --   "traded" handed over (the loot log shows the real winner from the start)
 --
 -- Opening a trade with a winner (or the disenchanter) puts their items in the
@@ -14,8 +15,9 @@ local _, ns = ...
 local Skin = ns.Skin
 
 local win
-local W, H, ROW_H = 700, 440, 30
-local STATUS_ORDER = { held = 1, won = 2, de = 3, traded = 4 }
+local W, H, ROW_H = 760, 440, 30
+local STATUS_ORDER = { held = 1, won = 2, de = 3, bank = 3, traded = 4 }
+local TO_TRADE = { won = true, de = true, bank = true }
 
 local function Me() return UnitName("player") end
 local function SameName(a, b)
@@ -102,9 +104,11 @@ local function SetWinner(l, raid, name, kind, plus)
     local pl = ns.RaidPlayerFor and ns.RaidPlayerFor(raid, name)
     l.player = pl and pl.name or name
     l.rollType = kind
-    l.assigned = kind ~= "DE" or nil
-    l.plusOne = kind ~= "DE" and plus and true or false
-    l.winRoll = kind == "DE" and { choice = "disenchanted" } or { choice = kind and (kind .. " (assigned)") or "assigned" }
+    local special = kind == "DE" or kind == "BANK"
+    l.assigned = not special or nil
+    l.plusOne = not special and plus and true or false
+    l.winRoll = (kind == "DE" and { choice = "disenchanted" }) or (kind == "BANK" and { choice = "guild bank" })
+        or { choice = kind and (kind .. " (assigned)") or "assigned" }
     l.rolls = nil
 end
 
@@ -115,7 +119,28 @@ function ns.MarkHeldDE(held, de)
     ns.RefreshHeld()
 end
 
+function ns.MarkHeldBank(held, banker)
+    local l = held.entry
+    SetWinner(l, held.raid, banker, "BANK")
+    l.held = "bank"
+    ns.RefreshHeld()
+end
+
+-- DE / Bank buttons: mark it, asking who first if nobody is set
+local function ToDE(l, raid)
+    local held = { entry = l, raid = raid }
+    local de = ns.Disenchanter and ns.Disenchanter()
+    if de then ns.MarkHeldDE(held, de) else ns.PickDisenchanter(function() ns.MarkHeldDE(held, ns.Disenchanter()) end) end
+end
+
+local function ToBank(l, raid)
+    local held = { entry = l, raid = raid }
+    local b = ns.Banker and ns.Banker()
+    if b then ns.MarkHeldBank(held, b) else ns.PickBanker(function() ns.MarkHeldBank(held, ns.Banker()) end) end
+end
+
 local function BackToWaiting(l)
+    if l.rollType == "BANK" or l.rollType == "DE" then l.rollType = nil end
     l.held, l.player, l.rollType, l.assigned, l.plusOne, l.rolls = "held", Me(), nil, nil, false, nil
     l.winRoll = { choice = "held" }
     ns.RefreshHeld()
@@ -292,10 +317,13 @@ local function StatusText(l)
         local left = math.max(0, math.ceil((roll.ends or 0) - GetTime()))
         return Skin.WARN .. "Rolling · " .. left .. "s · " .. n .. (n == 1 and " roll" or " rolls") .. "|r"
     end
-    local who = l.player and (ns.FirstName and ns.FirstName(l.player) or l.player) or "?"
+    local who = l.player and (l.player:match("^(%S+)") or l.player) or "?"
     if l.held == "held" then return Skin.MUTED .. "Waiting|r" end
     if l.held == "won" then return Skin.ACCENT .. "Won · " .. who .. "|r" .. Skin.DIM .. "  trade them|r" end
     if l.held == "de" then return Skin.MUTED .. "DE · " .. who .. "|r" .. Skin.DIM .. "  trade them|r" end
+    if l.held == "bank" then return Skin.INFO .. "Guild bank · " .. who .. "|r" .. Skin.DIM .. "  trade them|r" end
+    if l.rollType == "DE" then return Skin.GOOD .. "Disenchanted · " .. who .. "|r" end
+    if l.rollType == "BANK" then return Skin.GOOD .. "In the guild bank · " .. who .. "|r" end
     return Skin.GOOD .. "Traded · " .. who .. "|r"
 end
 
@@ -313,17 +341,9 @@ local function RowMenu(row)
                 ns.RefreshHeld()
             end)
         end }
-        if l.held ~= "de" then
-            items[#items + 1] = { text = "Mark for DE", fn = function()
-                local de = ns.Disenchanter and ns.Disenchanter()
-                if not de then
-                    ns.PickDisenchanter(function() ns.MarkHeldDE({ entry = l, raid = raid }, ns.Disenchanter()) end)
-                else
-                    ns.MarkHeldDE({ entry = l, raid = raid }, de)
-                end
-            end }
-        end
-        if l.held == "won" or l.held == "de" then
+        if l.held ~= "de" then items[#items + 1] = { text = "Send to DE", fn = function() ToDE(l, raid) end } end
+        if l.held ~= "bank" then items[#items + 1] = { text = "Send to the guild bank", fn = function() ToBank(l, raid) end } end
+        if TO_TRADE[l.held] then
             -- the trade happened but Baton didn't see it (traded by hand, mailed, ...)
             items[#items + 1] = { text = "Mark as traded", fn = function()
                 l.held, l.tradedAt, l.awaitingLoot = "traded", time(), nil
@@ -332,6 +352,10 @@ local function RowMenu(row)
             end }
         end
         if l.held ~= "held" then items[#items + 1] = { text = "Back to waiting", fn = function() BackToWaiting(l) end } end
+        if l.held == "held" and TradeLeft(l.itemID) == false then
+            -- never arrived (bags full, loot window closed too soon) or already gone
+            items[#items + 1] = { text = "Remove (not in my bags)", fn = function() ns.UnrecordHeld(l) end }
+        end
         items[#items + 1] = { text = "I'll keep it (not held)", fn = function()
             SetWinner(l, raid, Me(), nil, false)
             l.held = nil
@@ -370,23 +394,22 @@ local function Row(i)
     r.trade:SetJustifyH("LEFT")
     r.status = Skin.Text(r, Skin.FontSmall)
     r.status:SetPoint("LEFT", 462, 0)
-    r.status:SetWidth(120)
+    r.status:SetWidth(180)
     r.status:SetJustifyH("LEFT")
     r.status:SetWordWrap(false)
-    r.de = Skin.Button(r, "DE", 34, 22, "ghost")
-    r.de:SetPoint("RIGHT", -6, 0)
+    r.bank = Skin.Button(r, "Bank", 46, 22, "ghost")
+    r.bank:SetPoint("RIGHT", -6, 0)
+    r.de = Skin.Button(r, "DE", 36, 22, "ghost")
+    r.de:SetPoint("RIGHT", r.bank, "LEFT", -4, 0)
     r.roll = Skin.Button(r, "Roll", 44, 22)
     r.roll:SetPoint("RIGHT", r.de, "LEFT", -4, 0)
     r.undo = Skin.Button(r, "Undo", 50, 22, "ghost")
     r.undo:SetPoint("RIGHT", -6, 0)
     r.roll:SetScript("OnClick", function() if r.entry then StartHeldRoll(r.entry, r.raid) end end)
-    r.de:SetScript("OnClick", function()
-        if not r.entry then return end
-        local de = ns.Disenchanter and ns.Disenchanter()
-        local held = { entry = r.entry, raid = r.raid }
-        if de then ns.MarkHeldDE(held, de) else ns.PickDisenchanter(function() ns.MarkHeldDE(held, ns.Disenchanter()) end) end
-    end)
-    Skin.Tooltip(r.de, "Disenchant", "Mark it for your disenchanter. It goes in when you open a trade with them.")
+    r.de:SetScript("OnClick", function() if r.entry then ToDE(r.entry, r.raid) end end)
+    Skin.Tooltip(r.de, "Disenchant", "Send it to your disenchanter. It goes in when you open a trade with them; logged as disenchanted.")
+    r.bank:SetScript("OnClick", function() if r.entry then ToBank(r.entry, r.raid) end end)
+    Skin.Tooltip(r.bank, "Guild bank", "Send it to your guild banker (for BoEs and the like). It goes in when you open a trade with them; logged as guild bank.")
     r.undo:SetScript("OnClick", function() if r.entry then BackToWaiting(r.entry) end end)
     Skin.Tooltip(r.undo, "Undo", "Back to waiting, so you can roll it again.")
     r:SetScript("OnClick", function(self) RowMenu(self) end)
@@ -408,10 +431,11 @@ function ns.RefreshHeld()
     if not win or not win:IsShown() then return end
     local raid = ns.HeldRaid()
     local list = HeldList(raid)
-    local counts = { held = 0, won = 0, de = 0, traded = 0 }
+    local counts = { held = 0, won = 0, de = 0, bank = 0, traded = 0 }
     for _, l in ipairs(list) do counts[l.held] = (counts[l.held] or 0) + 1 end
     win.sub:SetText(Skin.MUTED .. (raid and raid.instance or "No raid") .. "  ·  " .. #list .. (#list == 1 and " item" or " items")
-        .. (#list > 0 and ("  ·  " .. counts.held .. " waiting, " .. (counts.won + counts.de) .. " to trade, " .. counts.traded .. " traded") or "") .. "|r")
+        .. (#list > 0 and ("  ·  " .. counts.held .. " waiting, " .. (counts.won + counts.de + counts.bank) .. " to trade, " .. counts.traded .. " traded") or "")
+        .. "  ·  DE: " .. (ns.Disenchanter and ns.Disenchanter() or "not set") .. "  ·  Bank: " .. (ns.Banker and ns.Banker() or "not set") .. "|r")
     local roll = ns.CurrentRoll and ns.CurrentRoll()
     for i, l in ipairs(list) do
         local r = Row(i)
@@ -429,7 +453,8 @@ function ns.RefreshHeld()
         local rolling = l.held == "held" and roll and roll.held and roll.held.entry == l
         r.roll:SetShown(l.held == "held" and not rolling)
         r.de:SetShown(l.held == "held" and not rolling)
-        r.undo:SetShown(l.held == "won" or l.held == "de")
+        r.bank:SetShown(l.held == "held" and not rolling)
+        r.undo:SetShown(TO_TRADE[l.held] or false)
         r:SetAlpha(l.held == "traded" and 0.55 or 1)
         r:Show()
     end
@@ -489,13 +514,13 @@ local function Create()
     win.next:SetPoint("BOTTOMRIGHT", -16, 16)
     win.next:SetScript("OnClick", ns.RollNextHeld)
     Skin.Tooltip(win.next, "Roll next", "Starts the roll-off for the next waiting item, oldest first.")
-    win.post = Skin.Button(win, "Post list in raid", 130, 28)
+    win.post = Skin.Button(win, "Post list in raid", 124, 28)
     win.post:SetPoint("RIGHT", win.next, "LEFT", -8, 0)
     win.post:SetScript("OnClick", ns.PostHeldList)
     Skin.Tooltip(win.post, "Post list in raid", "Posts every item still waiting in raid chat, so people know what's coming.")
     local hint = Skin.Text(win, Skin.FontLabel)
-    hint:SetPoint("RIGHT", win.post, "LEFT", -12, 0)
-    hint:SetText("Open a trade with a winner: Baton puts their items in.")
+    hint:SetPoint("BOTTOMRIGHT", -16, 48)
+    hint:SetText("Open a trade with a winner and Baton puts their items in.")
     win:SetScript("OnShow", ns.RefreshHeld)
     local t = 0
     win:SetScript("OnUpdate", function(_, dt)
@@ -526,7 +551,7 @@ local function ToTrade(name)
     local out = {}
     for _, raid in pairs(ns.db.raids or {}) do
         for _, l in ipairs(raid.loot or {}) do
-            if (l.held == "won" or l.held == "de") and SameName(l.player, name) then out[#out + 1] = l end
+            if TO_TRADE[l.held] and SameName(l.player, name) then out[#out + 1] = l end
         end
     end
     table.sort(out, function(a, b) return (a.time or 0) < (b.time or 0) end)
@@ -612,20 +637,15 @@ local function TradeDone()
     local done = {}
     for _, id in ipairs(lastTrade.ids) do
         local found
-        -- prefer the item won by this player, then anything held
+        -- Only items meant for this player: an ordinary trade of the same item
+        -- (your own copy, say) never touches the held list.
         for _, raid in pairs(ns.db.raids or {}) do
             for _, l in ipairs(raid.loot or {}) do
-                if not found and l.itemID == id and (l.held == "won" or l.held == "de") and SameName(l.player, name) then found = { l, raid } end
-            end
-        end
-        for _, raid in pairs(ns.db.raids or {}) do
-            for _, l in ipairs(raid.loot or {}) do
-                if not found and l.itemID == id and l.held and l.held ~= "traded" then found = { l, raid } end
+                if not found and l.itemID == id and TO_TRADE[l.held] and SameName(l.player, name) then found = { l, raid } end
             end
         end
         if found then
-            local l, raid = found[1], found[2]
-            if not SameName(l.player, name) then SetWinner(l, raid, name, nil, false) end
+            local l = found[1]
             l.held, l.tradedAt, l.awaitingLoot = "traded", time(), nil
             done[#done + 1] = LinkFor(l)
         end

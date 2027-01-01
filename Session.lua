@@ -218,8 +218,8 @@ function ns.PlayerSummary()
                     local pl = ns.RaidPlayerFor(raid, l.player)
                     local s = byKey[key] or { name = l.player, epics = 0, ms = 0, os = 0, de = 0, nights = 0 }
                     s.class = s.class or (pl and pl.class)
-                    if l.rollType == "DE" then
-                        s.de = s.de + 1
+                    if l.rollType == "DE" or l.rollType == "BANK" then
+                        if l.rollType == "DE" then s.de = s.de + 1 end
                     else
                         if (l.quality or 4) >= 4 then s.epics = s.epics + 1 end
                         if l.awarded and l.rollType == "MS" then s.ms = s.ms + 1 end
@@ -290,6 +290,8 @@ function ns.PlayerStats(instance)
                     local s = Get(key, pl and pl.name or l.player, pl and pl.class)
                     if l.rollType == "DE" then
                         s.de = s.de + 1
+                    elseif l.rollType == "BANK" then
+                        s.bank = (s.bank or 0) + 1 -- the banker's, not theirs
                     else
                         s.items = s.items + 1
                         if (l.quality or 4) >= 4 then s.epics = s.epics + 1 end
@@ -389,9 +391,11 @@ local function ItemLink(l)
     return string.format("[%s](<%s%d>)", name, WOWHEAD, l.itemID)
 end
 
-function ns.DiscordLootLog(raid, minQuality)
+-- kind: "BANK" or "DE" to post just the guild bank deposits or disenchants
+function ns.DiscordLootLog(raid, minQuality, kind)
     minQuality = minQuality or 2
-    local header = string.format("## %s · %s", raid.instance, date("%a %d %b %Y", raid.started or time()))
+    local header = string.format("## %s%s · %s", kind == "BANK" and "Guild bank deposits · " or (kind == "DE" and "Disenchanted · " or ""),
+        raid.instance, date("%a %d %b %Y", raid.started or time()))
 
     local groups, order = {}, {}
     for _, b in ipairs(raid.bosses) do
@@ -400,16 +404,19 @@ function ns.DiscordLootLog(raid, minQuality)
     end
     local trash = { title = "Trash", items = {} }
     local de = { title = "Disenchanted", items = {} }
+    local bank = { title = "Guild bank", items = {} }
     local counts = {}
     for _, l in ipairs(raid.loot) do
-        if (l.quality or 4) >= minQuality then
-            local g = (l.rollType == "DE" and de) or (l.boss and groups[l.boss]) or trash
+        if (l.quality or 4) >= minQuality and (not kind or l.rollType == kind) then
+            local g = (l.rollType == "DE" and de) or (l.rollType == "BANK" and bank) or (l.boss and groups[l.boss]) or trash
             g.items[#g.items + 1] = l
             counts[l.quality or 4] = (counts[l.quality or 4] or 0) + 1
         end
     end
     order[#order + 1] = "__trash"
     groups.__trash = trash
+    order[#order + 1] = "__bank"
+    groups.__bank = bank
     order[#order + 1] = "__de"
     groups.__de = de
 
@@ -437,6 +444,8 @@ function ns.DiscordLootLog(raid, minQuality)
                 local item = ItemLink(l)
                 if l.rollType == "DE" then
                     lines[#lines + 1] = string.format("%s %s → by **%s** · %s", mark, item, l.player or "?", l.boss or "Trash")
+                elseif l.rollType == "BANK" then
+                    lines[#lines + 1] = string.format("%s %s → to **%s** · %s", mark, item, l.player or "?", l.boss or "Trash")
                 elseif l.allPassed then
                     lines[#lines + 1] = string.format("%s %s → *everyone passed*", mark, item)
                 elseif l.held == "held" then
