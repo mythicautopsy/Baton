@@ -2,6 +2,7 @@
 
 ## 1.0.8
 
+- Fixed: the **Pull** and **Break** buttons were missing from the raid bar (only Ready and Roles showed). Pull was placed next to the Roles button before that button existed, so both ended up off the bar.
 - Fixed: **Keep loot for the end** took items even where Baton isn't recording a raid (a dungeon, the open world), so they never showed up in Held loot. It now only keeps loot in a raid Baton is recording; anywhere else the master loot window works as usual and Baton says so once.
 - Fixed: looting two bosses quickly that dropped the same item could drop the first one from Held loot.
 - Held loot: right-click a waiting item that isn't in your bags for **Remove (not in my bags)**.

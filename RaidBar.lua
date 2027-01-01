@@ -450,6 +450,23 @@ local function CreateBar()
     end)
     bar.ready:HookScript("OnLeave", GameTooltip_Hide)
     bar.ready:SetPoint("TOPLEFT", left, -pad)
+    -- Roles: a role check of its own
+    bar.roles = TextButton("Roles", readyW, function(_, button)
+        if button == "RightButton" then ns.ToggleRaidCheck() else ns.StartRoleCheck() end
+    end)
+    bar.roles:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    bar.roles:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Role check", 1, 1, 1)
+        if ns.RoleCounts then
+            local t, h, d, none = ns.RoleCounts()
+            GameTooltip:AddLine(t .. " tanks · " .. h .. " healers · " .. d .. " damage" .. (none > 0 and (" · |cffe6a56e" .. none .. " no role|r") or ""), 0.8, 0.8, 0.8)
+        end
+        GameTooltip:AddLine("Asks everyone to pick tank, healer or damage. Right-click: open the raid check window.", 0.8, 0.8, 0.8, true)
+        GameTooltip:Show()
+    end)
+    bar.roles:HookScript("OnLeave", GameTooltip_Hide)
+    bar.roles:SetPoint("LEFT", bar.ready, "RIGHT", gap, 0)
     bar.pull = TextButton("Pull", pullW, function(_, button)
         if button == "RightButton" then
             local items = {}
@@ -504,23 +521,6 @@ local function CreateBar()
     end)
     bar.brk:HookScript("OnLeave", GameTooltip_Hide)
     bar.brk:SetPoint("LEFT", bar.pull, "RIGHT", gap, 0)
-    -- Roles: a role check of its own
-    bar.roles = TextButton("Roles", readyW, function(_, button)
-        if button == "RightButton" then ns.ToggleRaidCheck() else ns.StartRoleCheck() end
-    end)
-    bar.roles:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    bar.roles:HookScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:AddLine("Role check", 1, 1, 1)
-        if ns.RoleCounts then
-            local t, h, d, none = ns.RoleCounts()
-            GameTooltip:AddLine(t .. " tanks · " .. h .. " healers · " .. d .. " damage" .. (none > 0 and (" · |cffe6a56e" .. none .. " no role|r") or ""), 0.8, 0.8, 0.8)
-        end
-        GameTooltip:AddLine("Asks everyone to pick tank, healer or damage. Right-click: open the raid check window.", 0.8, 0.8, 0.8, true)
-        GameTooltip:Show()
-    end)
-    bar.roles:HookScript("OnLeave", GameTooltip_Hide)
-    bar.roles:SetPoint("LEFT", bar.ready, "RIGHT", gap, 0)
 
 
     -- Row 2: target markers
