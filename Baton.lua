@@ -142,7 +142,7 @@ local HELP = {
     "|cff9499a8Loot|r",
     "/ba - the loot log  ·  /ba settings  ·  /ba test (practise)",
     "/ba roll [item] - roll off an item (or Alt+click it)  ·  /ba roll <5-120> - roll time (now %ds)",
-    "/ba held - loot you're holding for the end (on / off / next / post)",
+    "/ba held - Held loot, to roll after the last boss (on / off / next / post / end)",
     "/ba card - loot card to screenshot  ·  /loot - Loot rolls (group loot)",
     "/ba de <name> - disenchanter  ·  /ba bank <name> - guild banker",
     "|cff9499a8Raid leading|r",
@@ -196,13 +196,15 @@ SlashCmdList.BATON = function(msg)
         ns.ToggleRaidCheck()
     elseif cmd == "held" or cmd == "hold" or cmd == "keep" then
         if arg == "on" or arg == "off" then
-            ns.db.keepLoot = arg == "on"
-            print(ns.CHAT .. (ns.db.keepLoot and "keeping loot for the end of the raid." or "no longer keeping loot."))
-            if ns.RefreshHeld then ns.RefreshHeld() end
+            ns.SetHoldLoot(arg == "on")
         elseif arg == "next" then
             ns.RollNextHeld()
         elseif arg == "post" then
             ns.PostHeldList()
+        elseif arg == "end" then
+            ns.EndHeld()
+        elseif arg == "undo" then
+            ns.ReopenHeld()
         else
             ns.ToggleHeld()
         end

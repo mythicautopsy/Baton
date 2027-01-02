@@ -30,7 +30,7 @@ Loot rolls and raid leading for WoW Forever, in one light addon. Roll off items 
 
 ### Master loot
 - **Master loot window:** when you're master looter and open any loot, one window opens near the top middle of the screen (drag it anywhere; it remembers). The drops are on the left; click one and its **Roll**, **Give** and **DE** are on the right, all in the same window:
-  - **Roll** starts a roll-off. The rolls come in live right there, sorted by who would win, with ties flagged and rolls that can't win greyed out. Roll yourself with **Roll MS** / **Roll OS**, click a name to pick someone other than the top roll, then **Award** (with a Counts as +1 switch). If something looks off (not the top roll, a tie), Award asks for a second click. Baton hands the item to the winner; if you closed the loot first, it's handed over the next time you open it.
+  - **Roll** starts a roll-off. The rolls come in live right there, sorted by who would win, with ties flagged and rolls that can't win greyed out. Roll yourself from the roll popup, like everyone else. Click a name to pick someone other than the top roll, then **Award** (with a Counts as +1 switch). If something looks off (not the top roll, a tie), Award asks for a second click. Baton hands the item to the winner; if you closed the loot first, it's handed over the next time you open it.
   - **Give** shows the raiders who can receive it, by class, with a search box and their +1 tonight. Pick one, set **Counts as +1** (on for epics, off below epic), then **Main spec** or **Off spec** for epics, or **Give** for anything below epic.
   - **DE** shows the same list with your disenchanter already picked. Pick someone else if you like, then **Disenchant**. It's logged as disenchanted and never counts for +1.
 - **Disenchanter:** right-click any player (raid or party frame, their portrait, or their name in chat) and choose **Set as disenchanter**, or click **Change** at the top of the master loot window. It's remembered until you change it. Disenchanted items never count for +1, and the roll window has a DE button for items nobody wants. Items you hand to your disenchanter through the game's own master loot menu are logged as disenchanted too.
@@ -51,13 +51,19 @@ Loot rolls and raid leading for WoW Forever, in one light addon. Roll off items 
 - **Export data** and **Delete this night** are in the "..." menu next to it.
 - **Coming from Cohort?** The first time Baton loads, it copies Cohort's loot history, disenchanter and roll settings, so nothing is lost.
 
-### Held loot (hand out loot at the end of the raid)
+### Held loot (roll everything off after the last boss)
 
-- Turn on **Keep loot for the end**: right-click the raid bar's grip, the switch in the Held loot window, or `/ba held on`. As master looter in a raid Baton is recording, everything at or above your threshold then comes to you when you loot a boss, and Baton logs it as held. (In dungeons or the open world, master loot works as usual.)
-- `/ba held` (or the "held" tab on top of the raid bar) opens the list: each item, its boss, how long it can still be traded, and its status (waiting, rolling, won, DE, traded). You get a warning in chat when an item has 20 minutes of trade time left.
-- **Roll next** starts the next roll-off, oldest item first. On each row, **Roll** rolls it off, **DE** sends it to your disenchanter, and **Bank** sends it to your guild banker (for BoEs and the like; set them by right-clicking a player → **Set as guild banker**, or `/ba bank <name>`). Guild bank items are logged as guild bank, not as the banker's loot. You can also mark an item afterwards: right-click it in the loot log → **Mark as disenchanted** or **Mark as guild bank**. In the loot log, the **Guild bank** and **Disenchanted** chips show just those items for a night, and **Loot for Discord** then copies only that list. Right-click a row to give it to someone, put it back to waiting, mark it traded, or keep it. `/ba held next` and `/ba held post` work too.
-- **Post list in raid** posts every waiting item in raid chat.
-- Open a trade with a winner, or your disenchanter, and Baton puts their items in (6 per trade). When the trade completes, the loot log shows who really got each item.
+- Turn on **Hold loot**: in Settings, at the bottom of the Held loot window, on the raid bar's grip menu (right-click the gold dots), or with `/ba held on`. As master looter in a raid Baton is recording, boss loot at or above your threshold then goes into your bags, and Baton lists it as held. In dungeons or the open world, master loot works as usual.
+- `/ba held`, or the "held" tab on top of the raid bar, opens **Held loot**: each item, its boss, how long it can still be traded, and where it's at: to roll, rolling, won by someone, for DE, for the bank, or traded. Chat warns you when an item has 20 minutes of trade time left. Escape closes the window.
+- **Roll next** starts the roll-off for the next item on the list, oldest first. On each row:
+  - **Roll** rolls it off.
+  - **DE** marks it for your disenchanter.
+  - **Bank** marks it for your guild banker (BoEs and the like). Set the banker in Settings, by right-clicking a player → **Set as guild banker**, or with `/ba bank <name>`. It's logged as guild bank, not as the banker's loot.
+  - **Right-click** for more: give it to someone, put it back on the roll list, mark it traded, remove it if it's not in your bags, or keep it yourself.
+- **Post list to raid** posts every item still to roll in raid chat. `/ba held next` and `/ba held post` do the same as the buttons.
+- **End raid** clears Held loot when you're done, ready for the next raid. Everything stays in the loot log. `/ba held end` does the same, and `/ba held undo` brings the last one back.
+- Open a trade with a winner, your disenchanter or your banker, and Baton puts their items in (6 per trade). When the trade completes, the loot log shows who really got each item.
+- Traded something to your disenchanter by hand? Right-click it in the loot log → **Mark as disenchanted** (or **Mark as guild bank**). In the loot log, the **Guild bank** and **Disenchanted** chips show just those items for a night, and **Loot for Discord** then copies only that list.
 
 ### Raid bar
 A small strip for raid leaders, shown only when you're in a group and can use it (in a party, or as raid leader or assist). Drag the gold dots on its left to move it; right-click them to lock it in place. The rows are labelled Target and Ground so the two kinds of markers don't get mixed up.

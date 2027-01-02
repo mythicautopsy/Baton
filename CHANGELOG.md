@@ -1,8 +1,29 @@
 # Changelog
 
-## 1.0.8
+## 1.0.10
+
+- **Your own roll popup.** As master looter you now get the same roll popup as everyone else, so you can roll MS or OS on what you're rolling off. The Roll MS / Roll OS buttons in the Roll-off window and the master loot window are gone (they covered the item name).
+- **End raid** in Held loot (or `/ba held end`): when you're done handing out, it clears Held loot for the next raid. Nothing is deleted: every item and its winner stays in the loot log. `/ba held undo` brings it back.
+- Fixed: trades with winners weren't always marked **traded**, so items stayed "to trade" after they'd gone. Baton now matches names the trade window gives with a realm ("Chauch-Forever"), and if the game's "Trade complete" message doesn't come through (it can be hidden in instances), it checks your bags: whatever left them in that trade is marked traded.
+- **Raid messages now follow Gargul's**, so they look familiar to raiders and Gargul users read them too:
+  - "You have 20 seconds to roll on [item] - /roll = MS, /roll 99 = OS · MS > OS, MS +1 > OS"
+  - "Stop your rolls!" when time's up
+  - "[item] was awarded to Bun. Congrats! (MS +1, rolled 87 · now +2)"
+  - "[item] will be disenchanted by Airr."
+  - For held loot: "Bun, open a trade with Mythic to get [item]."
+  The roll popup reads both the new and the old messages, so raiders on an older Baton still get it.
+- **Clearer words.** *Keep loot for the end* is now **Hold loot**, with the same wording everywhere: Settings, the Held loot window, the raid bar and `/ba held`. In Held loot, items now read **To roll**, **Won by Bun · to trade**, **For DE**, **For the bank** and **Traded to Bun**, and the right-click menu reads **Mark for disenchant**, **Back on the roll list**, **Keep it myself** and so on. Chat messages are shorter and say what to do next.
+- **Escape** now closes the Held loot window.
+- Fixed: a raid that runs **past midnight** split into two nights after a reload or zoning, and Held loot then showed the new, empty night, so your kept items seemed to disappear. Baton now carries on with the same night if that raid started in the last 8 hours, and Held loot always shows the latest night that still has held items.
+- Hold loot: if a kept item never reaches your bags (the loot window closed before the game handed it over), it comes off the Held loot list after a few seconds and Baton tells you to loot it again, so it's never listed twice.
+- Fixed: filling the trade window could, if the game was slow to show an item, put the next item in the same slot and push the first one out.
+
+## 1.0.9
 
 - Fixed: the **Pull** and **Break** buttons were missing from the raid bar (only Ready and Roles showed). Pull was placed next to the Roles button before that button existed, so both ended up off the bar.
+
+## 1.0.8
+
 - Fixed: **Keep loot for the end** took items even where Baton isn't recording a raid (a dungeon, the open world), so they never showed up in Held loot. It now only keeps loot in a raid Baton is recording; anywhere else the master loot window works as usual and Baton says so once.
 - Fixed: looting two bosses quickly that dropped the same item could drop the first one from Held loot.
 - Held loot: right-click a waiting item that isn't in your bags for **Remove (not in my bags)**.

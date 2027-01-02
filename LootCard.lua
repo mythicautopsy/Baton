@@ -32,7 +32,7 @@ end
 -- "MS 94  +1", "OS 61", "Disenchanted", "Everyone passed", "Assigned"
 local function HowLine(raid, l)
     if l.allPassed then return Skin.DIM .. "Everyone passed|r" end
-    if l.held == "held" then return Skin.WARN .. "Held · to roll|r" end
+    if l.held == "held" then return Skin.WARN .. "Held · not rolled yet|r" end
     local pl = ns.RaidPlayerFor and ns.RaidPlayerFor(raid, l.player)
     local who = ns.ColorName(Short(l.player), pl and pl.class)
     if l.rollType == "DE" or l.rollType == "BANK" then

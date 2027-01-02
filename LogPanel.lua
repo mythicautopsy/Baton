@@ -322,7 +322,7 @@ end
 -- "MS 94", "MS +1 87", "Off spec", "Disenchant", "Assigned", "Need 54"...
 local function HowText(l)
     if l.allPassed then return Skin.DIM .. "Everyone passed|r" end
-    if l.held == "held" then return Skin.WARN .. "Held · to roll|r" end
+    if l.held == "held" then return Skin.WARN .. "Held · not rolled yet|r" end
     if l.held == "de" then return Skin.MUTED .. "Disenchant · to trade|r" end
     if l.held == "bank" then return Skin.INFO .. "Guild bank · to trade|r" end
     if l.rollType == "DE" then return Skin.MUTED .. "Disenchant|r" end
@@ -920,8 +920,8 @@ local function CreateSettingsPage(parent)
     _, _, top = CardRow(loot, "Master loot window", "Roll, Give and DE when you loot a boss.", 40)
     page.mlPanel = Skin.Toggle(loot, function(on) ns.db.mlPanel = on end)
     PlaceControl(loot, page.mlPanel, top)
-    _, _, top = CardRow(loot, "Keep loot for the end", "Epics come to you; hand them out at the end with /ba held.", 40)
-    page.keepLoot = Skin.Toggle(loot, function(on) ns.db.keepLoot = on if ns.RefreshHeld then ns.RefreshHeld() end end)
+    _, _, top = CardRow(loot, "Hold loot", "Boss loot goes into your bags, ready to roll after the last boss (/ba held).", 40)
+    page.keepLoot = Skin.Toggle(loot, function(on) ns.SetHoldLoot(on) end)
     PlaceControl(loot, page.keepLoot, top)
     page.de, page.deClear = PersonRow(loot, "Disenchanter", function() ns.PickDisenchanter() end, function() ns.SetDisenchanter(nil) end)
     page.bank, page.bankClear = PersonRow(loot, "Guild banker", function() ns.PickBanker() end, function() ns.SetBanker(nil) end)

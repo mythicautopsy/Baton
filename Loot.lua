@@ -37,6 +37,9 @@ local function Say(msg, warn)
         if ns.OnRollAnnounce then ns.OnRollAnnounce(msg) end -- so the popup shows in tests too
         return
     end
+    -- Your own popup, straight away (chat can be slow or hidden in a fight;
+    -- the copy that comes back through chat is ignored)
+    if ns.OnRollAnnounce then pcall(ns.OnRollAnnounce, msg) end
     local channel
     if IsInRaid() then
         -- Every roll-off message is a raid warning (needs lead or assist; else raid chat)
@@ -143,7 +146,7 @@ Close = function(announce)
     if ticker then ticker:Cancel() ticker = nil end
     if announce then
         local top = ns.SortedRollOff()[1]
-        Say(top and ("Rolls closed for " .. current.link .. ".") or ("No rolls for " .. current.link .. "."))
+        Say(top and "Stop your rolls!" or ("Stop your rolls! Nobody rolled on " .. current.link .. "."))
     end
     if ns.RefreshRollWindow then ns.RefreshRollWindow() end
 end
@@ -166,7 +169,8 @@ function ns.StartRoll(link, seconds, testRaid, held)
     seconds = seconds or ns.db.rollSeconds or 20
     current = { link = link, itemID = itemID, started = time(), ends = GetTime() + seconds, seconds = seconds, rolls = {},
         test = testRaid and true or nil, raid = testRaid or (held and held.raid), held = held }
-    Say(string.format("Roll %s · /roll = MS, /roll 99 = OS · MS > OS, MS +1 > OS · %ds", link, seconds), true)
+    -- Gargul's wording, so raiders with Gargul (or an older Baton) read it too
+    Say(string.format("You have %d seconds to roll on %s - /roll = MS, /roll 99 = OS · MS > OS, MS +1 > OS", seconds, link), true)
     local warned = false
     if ticker then ticker:Cancel() end
     ticker = C_Timer.NewTicker(1, function()
@@ -174,7 +178,7 @@ function ns.StartRoll(link, seconds, testRaid, held)
         local left = current.ends - GetTime()
         if left <= 5.5 and not warned and seconds > 8 then
             warned = true
-            Say("5 seconds left to roll for " .. current.link .. ".")
+            Say("5 seconds left to roll on " .. current.link .. ".")
         end
         if left <= 0 then Close(true) end
         if ns.RefreshRollWindow then ns.RefreshRollWindow() end
@@ -294,17 +298,17 @@ function ns.AwardRoll(winner, countsPlus)
     Close(false)
     -- Say what the winner is on now when this win counts for +1
     local now = ns.PlusOneIn(current.raid or (ns.CurrentRaid and ns.CurrentRaid()), winner.player)
-    local after = countsPlus and (" · " .. winner.player .. " is now +" .. (now + 1)) or ""
-    Say(string.format("%s goes to %s (%s, rolled %d)%s", current.link, winner.player, PlusText(winner), winner.roll, after), true)
+    local after = countsPlus and (" · now +" .. (now + 1)) or ""
+    Say(string.format("%s was awarded to %s. Congrats! (%s, rolled %d%s)", current.link, winner.player, PlusText(winner), winner.roll, after), true)
     local entry = ns.RecordAward(current, winner)
     if entry then entry.plusOne = countsPlus end
     if not entry then
-        print(ns.CHAT .. "not recording a raid right now, so this award isn't in History (and doesn't count for +1).")
+        print(ns.CHAT .. "Baton isn't recording a raid here, so this award isn't in the loot log and doesn't count for +1.")
     end
     if current.held and entry then
         -- You're holding it: they get it by trade
         entry.held, entry.awaitingLoot = "won", nil
-        Say(winner.player .. ": trade " .. UnitName("player") .. " for " .. current.link .. ".")
+        Say(winner.player .. ", open a trade with " .. UnitName("player") .. " to get " .. current.link .. ".")
     elseif not current.test and ns.GiveLoot then
         ns.GiveLoot(current.itemID, winner.player, current.link)
     end
@@ -325,7 +329,7 @@ function ns.DisenchantRoll()
     end
     if confirm then confirm:Hide() end
     Close(false)
-    Say(string.format("%s goes to %s (DE)", current.link, de), true)
+    Say(string.format("%s will be disenchanted by %s.", current.link, de), true)
     if current.held then
         if ns.MarkHeldDE then ns.MarkHeldDE(current.held, de) end
         current = nil
@@ -334,7 +338,7 @@ function ns.DisenchantRoll()
         return
     end
     if not ns.RecordGive(current.link, current.itemID, de, "DE") then
-        print(ns.CHAT .. "not recording a raid right now, so this isn't in History.")
+        print(ns.CHAT .. "Baton isn't recording a raid here, so this isn't in the loot log.")
     end
     if not current.test and ns.GiveLoot then ns.GiveLoot(current.itemID, de, current.link) end
     current = nil
@@ -621,8 +625,6 @@ function ns.RefreshRollWindow()
     end
     win.stop:SetText(r.closed and "Cancel" or "Stop rolls")
     local mine = r.rolls[ns.NameKey(UnitName("player") or "")]
-    win.myMS:SetShown(not r.closed and not mine)
-    win.myOS:SetShown(not r.closed and not mine)
 end
 
 local function CreateRollWindow()
@@ -653,12 +655,6 @@ local function CreateRollWindow()
     win.item:SetJustifyH("LEFT")
     win.item:SetWordWrap(false)
     -- Your own roll (the raider popup skips roll-offs you run)
-    win.myOS = Skin.Button(win, "Roll OS", 56, 22, "ghost")
-    win.myOS:SetPoint("TOPRIGHT", -18, -51)
-    win.myOS:SetScript("OnClick", function() if RandomRoll then RandomRoll(1, 99) end end)
-    win.myMS = Skin.Button(win, "Roll MS", 58, 22)
-    win.myMS:SetPoint("RIGHT", win.myOS, "LEFT", -4, 0)
-    win.myMS:SetScript("OnClick", function() if RandomRoll then RandomRoll(1, 100) end end)
 
     -- Countdown bar, like the raider popup
     local track = CreateFrame("Frame", nil, win, "BackdropTemplate")

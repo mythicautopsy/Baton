@@ -429,12 +429,17 @@ local function Hand(item, name, kind, plus)
         print(ns.CHAT .. "couldn't hand " .. item.link .. " to " .. name .. ".")
         return
     end
-    local how = (kind == "DE" and "DE") or (kind and (kind .. ", assigned")) or "assigned"
     -- A give that counts for +1: say what they're on now
     local after = ""
-    if plus and ns.PlusOne then after = " · " .. name .. " is now +" .. ((ns.PlusOne(name) or 0) + 1) end
-    -- Quick gives below epic go to raid chat, not raid warning, to keep it quiet
-    Announce(string.format("%s goes to %s (%s)%s", item.link, name, how, after), kind == nil)
+    if plus and ns.PlusOne then after = " · now +" .. ((ns.PlusOne(name) or 0) + 1) end
+    -- Gargul's wording. Quick gives below epic go to raid chat, not raid warning.
+    local msg
+    if kind == "DE" then
+        msg = string.format("%s will be disenchanted by %s.", item.link, name)
+    else
+        msg = string.format("%s was awarded to %s. Congrats! (%s%s)", item.link, name, kind and (kind .. ", assigned") or "assigned", after)
+    end
+    Announce(msg, kind == nil)
     if ns.RecordGive then ns.RecordGive(item.link, item.itemID, name, kind, testML and ns.TestRaid() or nil, plus) end
     if ns.RefreshUI then ns.RefreshUI() end
 end
@@ -585,8 +590,6 @@ local function RefreshRoll(r)
     P.more:SetText(#list > ROLL_ROWS and (Skin.MUTED .. "+" .. (#list - ROLL_ROWS) .. " more|r") or "")
     -- Your own roll
     local mine = r.rolls[ns.NameKey(UnitName("player") or "")]
-    P.myMS:SetShown(not r.closed and not mine)
-    P.myOS:SetShown(not r.closed and not mine)
     P.myLabel:SetText(mine and (Skin.MUTED .. "You rolled " .. (mine.kind == "MS" and Skin.GOOD or Skin.INFO) .. mine.kind .. " " .. mine.roll .. "|r")
         or (r.closed and "" or (Skin.MUTED .. "Your roll|r")))
     -- Award line, with warnings shown here instead of a pop-up
@@ -799,12 +802,6 @@ local function BuildRoll()
     -- Your own roll (the raider popup skips roll-offs you run)
     P.myLabel = Skin.Text(P, Skin.FontSmall)
     P.myLabel:SetPoint("TOPRIGHT", P, "TOPRIGHT", -118, 0)
-    P.myMS = Skin.Button(P, "Roll MS", 56, 18)
-    P.myMS:SetPoint("TOPRIGHT", P, "TOPRIGHT", -58, 2)
-    P.myMS:SetScript("OnClick", function() if RandomRoll then RandomRoll(1, 100) end end)
-    P.myOS = Skin.Button(P, "Roll OS", 54, 18, "ghost")
-    P.myOS:SetPoint("TOPRIGHT", P, "TOPRIGHT", 0, 2)
-    P.myOS:SetScript("OnClick", function() if RandomRoll then RandomRoll(1, 99) end end)
     -- Warning / rule line, award line
     P.warn = Skin.Text(P, Skin.FontSmall)
     P.warn:SetPoint("BOTTOMLEFT", 0, 34)
@@ -1144,7 +1141,7 @@ local function KeepNext(tries, gen)
             else
                 t.failed = true
                 if t.entry and ns.UnrecordHeld then ns.UnrecordHeld(t.entry) end
-                print(ns.CHAT .. "couldn't keep " .. it.link .. " (bags full?). Hand it out from the master loot window.")
+                print(ns.CHAT .. "couldn't put " .. it.link .. " in your bags (are they full?). Hand it out from the master loot window.")
             end
         end
     end
@@ -1156,7 +1153,7 @@ local function KeepNext(tries, gen)
                     local ok = pcall(GiveMasterLoot, it.slot, c.index)
                     local entry = ok and ns.RecordHeld and ns.RecordHeld(it.link, it.itemID, it.quality) or nil
                     if ok and not entry then
-                        print(ns.CHAT .. "kept " .. it.link .. " but couldn't add it to Held loot. It's in your bags.")
+                        print(ns.CHAT .. it.link .. " is in your bags, but Baton couldn't add it to Held loot.")
                     end
                     tried[it.slot] = { itemID = it.itemID, entry = entry }
                     C_Timer.After(0.35, function() KeepNext((tries or 0) + 1, gen) end)
@@ -1202,7 +1199,7 @@ function ns.OnLootOpened()
         local where = (GetInstanceInfo and ns.SafeCall(GetInstanceInfo)) or "here"
         if warnedWhere ~= where then
             warnedWhere = where
-            print(ns.CHAT .. "Keep loot for the end only works in a raid Baton is recording. Here the master loot window works as usual.")
+            print(ns.CHAT .. "Hold loot only works in a raid Baton is recording, so here you hand out loot as usual.")
         end
     end
     if ns.db.mlPanel == false or not ns.IsMasterLooter() then return end

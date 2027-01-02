@@ -363,12 +363,8 @@ local function CreateBar()
             { text = "Master loot: epic and up" .. Now(isML and q == 4), fn = function() SetMaster(4) end },
             { text = "Master loot: rare and up" .. Now(isML and q == 3), fn = function() SetMaster(3) end },
             { text = "Master loot: green and up" .. Now(isML and q == 2), fn = function() SetMaster(2) end },
-            { text = (ns.db.keepLoot and "Keep loot for the end: on" or "Keep loot for the end: off") .. (ns.db.keepLoot and "  |cff5bd68a(now)|r" or ""), fn = function()
-                ns.db.keepLoot = not ns.db.keepLoot
-                print(ns.CHAT .. (ns.db.keepLoot and "keeping loot for the end of the raid: as master looter, everything at or above your threshold comes to you." or "no longer keeping loot."))
-                ns.RefreshRaidBar()
-            end },
-            { text = "Held loot…", fn = function() ns.ToggleHeld() end },
+            { text = "Hold loot to roll later" .. Now(ns.db.keepLoot), fn = function() ns.SetHoldLoot(not ns.db.keepLoot) end },
+            { text = "Open Held loot…", fn = function() ns.ToggleHeld() end },
             { text = ns.db.raidBarLocked and "Unlock the bar" or "Lock the bar in place", fn = function()
                 ns.db.raidBarLocked = not ns.db.raidBarLocked
                 ns.RefreshRaidBar()
@@ -395,7 +391,7 @@ local function CreateBar()
     held:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:AddLine("Held loot", 1, 1, 1)
-        GameTooltip:AddLine((ns.HeldCount and ns.HeldCount() or 0) .. " items still to hand out. Click for the list.", 0.8, 0.8, 0.8, true)
+        GameTooltip:AddLine((ns.HeldCount and ns.HeldCount() or 0) .. " items still to roll or trade. Click for the list.", 0.8, 0.8, 0.8, true)
         GameTooltip:Show()
     end)
     held:SetScript("OnLeave", GameTooltip_Hide)

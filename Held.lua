@@ -21,8 +21,9 @@ local TO_TRADE = { won = true, de = true, bank = true }
 
 local function Me() return UnitName("player") end
 local function SameName(a, b)
+    -- NameKey drops a "-Realm" the trade window may add, and lowercases
+    a, b = a and ns.NameKey(a), b and ns.NameKey(b)
     if not a or not b then return false end
-    a, b = a:lower(), b:lower()
     if a == b then return true end
     return a:match("^(%S+)") == b:match("^(%S+)") and (not a:find(" ") or not b:find(" "))
 end
@@ -33,19 +34,32 @@ end
 local function Pending(raid)
     local n = 0
     for _, l in ipairs(raid and raid.loot or {}) do
-        if l.held and l.held ~= "traded" then n = n + 1 end
+        if l.held and l.held ~= "traded" and not l.heldEnded then n = n + 1 end
     end
     return n
 end
 
 function ns.HeldRaid()
     local cur = ns.CurrentRaid and ns.CurrentRaid()
-    if cur and (Pending(cur) > 0 or ns.db.keepLoot) then return cur end
+    if cur and Pending(cur) > 0 then return cur end
+    -- The latest night that still has held loot: tonight's, even if Baton
+    -- has moved on to another night (a new instance, past midnight)
     local best
     for _, raid in pairs(ns.db.raids or {}) do
         if not raid.test and Pending(raid) > 0 and (not best or (raid.started or 0) > (best.started or 0)) then best = raid end
     end
-    return best or cur
+    if best and (not cur or time() - (best.started or 0) < 16 * 3600 or not ns.db.keepLoot) then return best end
+    return cur or best
+end
+
+-- One message for turning Hold loot on or off (Settings, the raid bar, /ba held on)
+function ns.SetHoldLoot(on)
+    ns.db.keepLoot = on and true or false
+    print(ns.CHAT .. (on and "Hold loot is on. As master looter, boss loot goes into your bags, ready to roll after the last boss (/ba held)."
+        or "Hold loot is off. Hand out loot as it drops, as usual."))
+    if ns.RefreshHeld then ns.RefreshHeld() end
+    if ns.RefreshRaidBar then ns.RefreshRaidBar() end
+    if ns.RefreshUI then ns.RefreshUI() end
 end
 
 function ns.HeldCount()
@@ -55,7 +69,7 @@ end
 local function HeldList(raid)
     local out = {}
     for _, l in ipairs(raid and raid.loot or {}) do
-        if l.held then out[#out + 1] = l end
+        if l.held and not l.heldEnded then out[#out + 1] = l end
     end
     table.sort(out, function(a, b)
         local x, y = STATUS_ORDER[a.held] or 9, STATUS_ORDER[b.held] or 9
@@ -64,6 +78,44 @@ local function HeldList(raid)
     end)
     return out
 end
+
+-- End the night: clear Held loot so it's ready for the next raid. Nothing is
+-- deleted: the loot log keeps every item and who won it.
+function ns.EndHeld()
+    local raid = ns.HeldRaid()
+    local n = 0
+    for _, l in ipairs(HeldList(raid)) do l.heldEnded = true n = n + 1 end
+    if n == 0 then print(ns.CHAT .. "Held loot is already empty.") return end
+    if raid then raid.heldEndedAt = time() end
+    print(ns.CHAT .. "ended " .. (raid and raid.instance or "the raid") .. ": Held loot is clear for the next raid. Everything is still in the loot log. Changed your mind? /ba held undo")
+    if ns.RefreshHeld then ns.RefreshHeld() end
+    if ns.RefreshRaidBar then ns.RefreshRaidBar() end
+    if ns.RefreshUI then ns.RefreshUI() end
+end
+
+-- Bring back the last night you ended
+function ns.ReopenHeld()
+    local last
+    for _, raid in pairs(ns.db.raids or {}) do
+        if raid.heldEndedAt and (not last or raid.heldEndedAt > last.heldEndedAt) then last = raid end
+    end
+    if not last then print(ns.CHAT .. "no ended raid to bring back.") return end
+    for _, l in ipairs(last.loot or {}) do l.heldEnded = nil end
+    last.heldEndedAt = nil
+    print(ns.CHAT .. (last.instance or "the raid") .. " is back in Held loot.")
+    if ns.RefreshHeld then ns.RefreshHeld() end
+    if ns.RefreshRaidBar then ns.RefreshRaidBar() end
+    if ns.RefreshUI then ns.RefreshUI() end
+end
+
+StaticPopupDialogs["BATON_END_HELD"] = {
+    text = "End %s?\n\nHeld loot is cleared for the next raid. Items not traded yet stay in the loot log, with their winners.",
+    button1 = "End raid",
+    button2 = CANCEL or "Cancel",
+    OnAccept = function() ns.EndHeld() end,
+    timeout = 0, whileDead = true, hideOnEscape = true,
+}
+
 
 local function LinkFor(l)
     if l.link then return l.link end
@@ -87,7 +139,36 @@ function ns.RecordHeld(link, itemID, quality)
     entry.awaitingLoot = true -- the "You receive loot" line that follows is this item
     if ns.RefreshUI then ns.RefreshUI() end
     if ns.RefreshRaidBar then ns.RefreshRaidBar() end
+    if C_Timer and C_Timer.After then C_Timer.After(8, function() ns.VerifyHeld(entry) end) end
     return entry
+end
+
+-- How many of an item are in your bags (nil if the game won't say)
+local function BagCount(itemID)
+    local f = (C_Item and C_Item.GetItemCount) or GetItemCount
+    local n = f and ns.SafeCall(f, itemID)
+    return type(n) == "number" and not ns.IsSecret(n) and n or nil
+end
+
+-- A few seconds after keeping an item: if it never reached your bags (the
+-- loot window closed before the game handed it over), take it off the list
+-- so it isn't listed twice when you loot the corpse again.
+function ns.VerifyHeld(entry)
+    if not entry or entry.held ~= "held" or not entry.awaitingLoot then return end
+    local have = BagCount(entry.itemID)
+    if not have then return end
+    local owed = 0
+    for _, raid in pairs(ns.db.raids or {}) do
+        for _, l in ipairs(raid.loot or {}) do
+            if l.itemID == entry.itemID and l.held and l.held ~= "traded" and not l.heldEnded then owed = owed + 1 end
+        end
+    end
+    if have < owed then
+        ns.UnrecordHeld(entry)
+        print(ns.CHAT .. LinkFor(entry) .. " never reached your bags, so it's off the Held loot list. If it's still on the boss, loot it again.")
+        if ns.RefreshUI then ns.RefreshUI() end
+        if ns.RefreshRaidBar then ns.RefreshRaidBar() end
+    end
 end
 
 -- The give didn't happen after all: forget it
@@ -264,7 +345,7 @@ end
 ------------------------------------------------------------------------
 local function StartHeldRoll(l, raid)
     if ns.CurrentRoll and ns.CurrentRoll() and not ns.CurrentRoll().closed then
-        print(ns.CHAT .. "a roll-off is still open. Award or cancel it first.")
+        print(ns.CHAT .. "finish the roll-off that's open first: award it or cancel it.")
         if ns.ShowRollWindow then ns.ShowRollWindow() end
         return
     end
@@ -277,7 +358,7 @@ function ns.RollNextHeld()
     for _, l in ipairs(HeldList(raid)) do
         if l.held == "held" then StartHeldRoll(l, raid) return end
     end
-    print(ns.CHAT .. "nothing left to roll. Open a trade with each winner to hand their items over.")
+    print(ns.CHAT .. "everything's been rolled. Open a trade with each winner and Baton puts their items in.")
 end
 
 local function Post(msg)
@@ -289,7 +370,7 @@ function ns.PostHeldList()
     local raid = ns.HeldRaid()
     local links = {}
     for _, l in ipairs(HeldList(raid)) do if l.held == "held" then links[#links + 1] = LinkFor(l) end end
-    if #links == 0 then print(ns.CHAT .. "nothing waiting to be rolled.") return end
+    if #links == 0 then print(ns.CHAT .. "nothing left to roll.") return end
     local line, n = "Loot to roll (" .. #links .. "): ", 0
     for _, link in ipairs(links) do
         -- chat lines are capped at 255 characters; links count in full
@@ -313,18 +394,18 @@ local function StatusText(l)
     if l.held == "held" and roll and roll.held and roll.held.entry == l then
         local n = 0
         for _ in pairs(roll.rolls or {}) do n = n + 1 end
-        if roll.closed then return Skin.WARN .. "Rolls closed · award it|r" end
+        if roll.closed then return Skin.WARN .. "Rolls closed · pick the winner|r" end
         local left = math.max(0, math.ceil((roll.ends or 0) - GetTime()))
         return Skin.WARN .. "Rolling · " .. left .. "s · " .. n .. (n == 1 and " roll" or " rolls") .. "|r"
     end
     local who = l.player and (l.player:match("^(%S+)") or l.player) or "?"
-    if l.held == "held" then return Skin.MUTED .. "Waiting|r" end
-    if l.held == "won" then return Skin.ACCENT .. "Won · " .. who .. "|r" .. Skin.DIM .. "  trade them|r" end
-    if l.held == "de" then return Skin.MUTED .. "DE · " .. who .. "|r" .. Skin.DIM .. "  trade them|r" end
-    if l.held == "bank" then return Skin.INFO .. "Guild bank · " .. who .. "|r" .. Skin.DIM .. "  trade them|r" end
-    if l.rollType == "DE" then return Skin.GOOD .. "Disenchanted · " .. who .. "|r" end
-    if l.rollType == "BANK" then return Skin.GOOD .. "In the guild bank · " .. who .. "|r" end
-    return Skin.GOOD .. "Traded · " .. who .. "|r"
+    if l.held == "held" then return Skin.MUTED .. "To roll|r" end
+    if l.held == "won" then return Skin.ACCENT .. "Won by " .. who .. "|r" .. Skin.DIM .. " · to trade|r" end
+    if l.held == "de" then return Skin.MUTED .. "For DE · " .. who .. "|r" .. Skin.DIM .. " · to trade|r" end
+    if l.held == "bank" then return Skin.INFO .. "For the bank · " .. who .. "|r" .. Skin.DIM .. " · to trade|r" end
+    if l.rollType == "DE" then return Skin.GOOD .. "Disenchanted by " .. who .. "|r" end
+    if l.rollType == "BANK" then return Skin.GOOD .. "Guild bank · " .. who .. "|r" end
+    return Skin.GOOD .. "Traded to " .. who .. "|r"
 end
 
 local function RowMenu(row)
@@ -337,12 +418,12 @@ local function RowMenu(row)
                 local plus = (l.quality or 4) >= 4
                 SetWinner(l, raid, p.name, (l.quality or 4) >= 4 and "MS" or nil, plus)
                 l.held = "won"
-                Post(LinkFor(l) .. " goes to " .. p.name .. ". " .. p.name .. ": trade " .. Me() .. ".")
+                Post(LinkFor(l) .. " was awarded to " .. p.name .. ". Congrats! Open a trade with " .. Me() .. " to get it.")
                 ns.RefreshHeld()
             end)
         end }
-        if l.held ~= "de" then items[#items + 1] = { text = "Send to DE", fn = function() ToDE(l, raid) end } end
-        if l.held ~= "bank" then items[#items + 1] = { text = "Send to the guild bank", fn = function() ToBank(l, raid) end } end
+        if l.held ~= "de" then items[#items + 1] = { text = "Mark for disenchant", fn = function() ToDE(l, raid) end } end
+        if l.held ~= "bank" then items[#items + 1] = { text = "Mark for the guild bank", fn = function() ToBank(l, raid) end } end
         if TO_TRADE[l.held] then
             -- the trade happened but Baton didn't see it (traded by hand, mailed, ...)
             items[#items + 1] = { text = "Mark as traded", fn = function()
@@ -351,19 +432,19 @@ local function RowMenu(row)
                 if ns.RefreshUI then ns.RefreshUI() end
             end }
         end
-        if l.held ~= "held" then items[#items + 1] = { text = "Back to waiting", fn = function() BackToWaiting(l) end } end
+        if l.held ~= "held" then items[#items + 1] = { text = "Back on the roll list", fn = function() BackToWaiting(l) end } end
         if l.held == "held" and TradeLeft(l.itemID) == false then
             -- never arrived (bags full, loot window closed too soon) or already gone
-            items[#items + 1] = { text = "Remove (not in my bags)", fn = function() ns.UnrecordHeld(l) end }
+            items[#items + 1] = { text = "Remove: it's not in my bags", fn = function() ns.UnrecordHeld(l) end }
         end
-        items[#items + 1] = { text = "I'll keep it (not held)", fn = function()
+        items[#items + 1] = { text = "Keep it myself", fn = function()
             SetWinner(l, raid, Me(), nil, false)
             l.held = nil
             ns.RefreshHeld()
             if ns.RefreshUI then ns.RefreshUI() end
         end }
     else
-        items[#items + 1] = { text = "Not traded after all", fn = function() l.held = "won" ns.RefreshHeld() end }
+        items[#items + 1] = { text = "Not traded yet", fn = function() l.held = "won" ns.RefreshHeld() end }
     end
     Skin.Menu(row, items)
 end
@@ -407,18 +488,18 @@ local function Row(i)
     r.undo:SetPoint("RIGHT", -6, 0)
     r.roll:SetScript("OnClick", function() if r.entry then StartHeldRoll(r.entry, r.raid) end end)
     r.de:SetScript("OnClick", function() if r.entry then ToDE(r.entry, r.raid) end end)
-    Skin.Tooltip(r.de, "Disenchant", "Send it to your disenchanter. It goes in when you open a trade with them; logged as disenchanted.")
+    Skin.Tooltip(r.de, "Disenchant", "For your disenchanter. Open a trade with them and Baton puts it in. Logged as disenchanted.")
     r.bank:SetScript("OnClick", function() if r.entry then ToBank(r.entry, r.raid) end end)
-    Skin.Tooltip(r.bank, "Guild bank", "Send it to your guild banker (for BoEs and the like). It goes in when you open a trade with them; logged as guild bank.")
+    Skin.Tooltip(r.bank, "Guild bank", "For your guild banker (BoEs and the like). Open a trade with them and Baton puts it in. Logged as guild bank.")
     r.undo:SetScript("OnClick", function() if r.entry then BackToWaiting(r.entry) end end)
-    Skin.Tooltip(r.undo, "Undo", "Back to waiting, so you can roll it again.")
+    Skin.Tooltip(r.undo, "Undo", "Put it back on the roll list to roll it again.")
     r:SetScript("OnClick", function(self) RowMenu(self) end)
     r:SetScript("OnEnter", function(self)
         if not self.entry then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         pcall(GameTooltip.SetItemByID, GameTooltip, self.entry.itemID)
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine("Right-click: give to someone, mark for DE, or keep it.", 0.6, 0.6, 0.6, true)
+        GameTooltip:AddLine("Right-click for more: give it to someone, the guild bank, or keep it.", 0.6, 0.6, 0.6, true)
         GameTooltip:Show()
     end)
     r:SetScript("OnLeave", GameTooltip_Hide)
@@ -434,7 +515,7 @@ function ns.RefreshHeld()
     local counts = { held = 0, won = 0, de = 0, bank = 0, traded = 0 }
     for _, l in ipairs(list) do counts[l.held] = (counts[l.held] or 0) + 1 end
     win.sub:SetText(Skin.MUTED .. (raid and raid.instance or "No raid") .. "  ·  " .. #list .. (#list == 1 and " item" or " items")
-        .. (#list > 0 and ("  ·  " .. counts.held .. " waiting, " .. (counts.won + counts.de + counts.bank) .. " to trade, " .. counts.traded .. " traded") or "")
+        .. (#list > 0 and ("  ·  " .. counts.held .. " to roll, " .. (counts.won + counts.de + counts.bank) .. " to trade, " .. counts.traded .. " done") or "")
         .. "  ·  DE: " .. (ns.Disenchanter and ns.Disenchanter() or "not set") .. "  ·  Bank: " .. (ns.Banker and ns.Banker() or "not set") .. "|r")
     local roll = ns.CurrentRoll and ns.CurrentRoll()
     for i, l in ipairs(list) do
@@ -463,13 +544,12 @@ function ns.RefreshHeld()
     win.empty:SetShown(#list == 0)
     win.keep:SetChecked(ns.db.keepLoot and true or false)
     win.next:SetEnabled(counts.held > 0)
+    if win.finish then win.finish:SetEnabled(#list > 0) end
 end
 
 local function Create()
     win = Skin.Window("BatonHeld", W, H, "Held loot")
-    for i = #UISpecialFrames, 1, -1 do
-        if UISpecialFrames[i] == "BatonHeld" then table.remove(UISpecialFrames, i) end
-    end
+    -- Escape closes it (Skin.Window puts it on the Escape list)
     win:Hide()
     win:SetFrameStrata("HIGH")
     local p = ns.db.heldPos
@@ -499,25 +579,30 @@ local function Create()
     win.empty:SetPoint("TOPLEFT", scroll, "TOPLEFT", 8, -8)
     win.empty:SetWidth(W - 80)
     win.empty:SetJustifyH("LEFT")
-    win.empty:SetText(Skin.MUTED .. "Nothing held. Turn on Keep loot for the end below: as master looter, everything at or above your threshold then comes to you, and shows up here to roll at the end.|r")
+    win.empty:SetText(Skin.MUTED .. "Nothing held yet. Turn on Hold loot below: as master looter, boss loot then goes into your bags and is listed here, ready to roll after the last boss.|r")
     -- footer
     win.keep = Skin.Toggle(win, function(on)
-        ns.db.keepLoot = on
-        print(ns.CHAT .. (on and "keeping loot for the end of the raid: as master looter, epics and up come to you." or "no longer keeping loot: the master loot window is back."))
-        ns.RefreshHeld()
+        ns.SetHoldLoot(on)
     end)
     win.keep:SetPoint("BOTTOMLEFT", 16, 20)
     local kl = Skin.Text(win, Skin.FontSmall)
     kl:SetPoint("LEFT", win.keep, "RIGHT", 8, 0)
-    kl:SetText("Keep loot for the end")
+    kl:SetText("Hold loot")
     win.next = Skin.Button(win, "Roll next", 100, 28, "primary")
     win.next:SetPoint("BOTTOMRIGHT", -16, 16)
     win.next:SetScript("OnClick", ns.RollNextHeld)
-    Skin.Tooltip(win.next, "Roll next", "Starts the roll-off for the next waiting item, oldest first.")
-    win.post = Skin.Button(win, "Post list in raid", 124, 28)
+    Skin.Tooltip(win.next, "Roll next", "Starts the roll-off for the next item on the list, oldest first.")
+    win.post = Skin.Button(win, "Post list to raid", 124, 28)
     win.post:SetPoint("RIGHT", win.next, "LEFT", -8, 0)
     win.post:SetScript("OnClick", ns.PostHeldList)
-    Skin.Tooltip(win.post, "Post list in raid", "Posts every item still waiting in raid chat, so people know what's coming.")
+    Skin.Tooltip(win.post, "Post list to raid", "Posts every item still to roll in raid chat, so people know what's coming.")
+    win.finish = Skin.Button(win, "End raid", 86, 28, "ghost")
+    win.finish:SetPoint("RIGHT", win.post, "LEFT", -8, 0)
+    win.finish:SetScript("OnClick", function()
+        local raid = ns.HeldRaid()
+        StaticPopup_Show("BATON_END_HELD", raid and raid.instance or "this raid")
+    end)
+    Skin.Tooltip(win.finish, "End raid", "Done handing out? Clears Held loot for the next raid. Everything stays in the loot log.")
     local hint = Skin.Text(win, Skin.FontLabel)
     hint:SetPoint("BOTTOMRIGHT", -16, 48)
     hint:SetText("Open a trade with a winner and Baton puts their items in.")
@@ -558,10 +643,13 @@ local function ToTrade(name)
     return out
 end
 
+-- The first trade slot that's empty and that Baton hasn't just filled (the
+-- trade window can take a moment to show an item that went in)
+local filled = {}
 local function EmptyTradeSlot()
     for i = 1, 6 do
         local link = GetTradePlayerItemLink and ns.SafeCall(GetTradePlayerItemLink, i)
-        if not link then return i end
+        if not link and not filled[i] then return i end
     end
 end
 
@@ -578,7 +666,7 @@ local function FillTrade()
             if blocked and #placed == 0 then
                 local names = {}
                 for n = 1, math.min(6, #list) do names[#names + 1] = LinkFor(list[n]) end
-                print(ns.CHAT .. "for " .. partner .. ": " .. table.concat(names, ", ") .. ". Put them in the trade yourself (the game didn't let Baton).")
+                print(ns.CHAT .. "for " .. partner .. ": " .. table.concat(names, ", ") .. ". The game didn't let Baton put them in, so add them yourself.")
                 return
             end
             if #placed > 0 then
@@ -611,7 +699,7 @@ local function FillTrade()
                 -- went in: the cursor is empty again. Still holding it: the game said no.
                 local stuck = CursorHasItem and CursorHasItem()
                 ClearCursor()
-                if stuck then blocked = true else placed[#placed + 1] = LinkFor(l) end
+                if stuck then blocked = true else placed[#placed + 1] = LinkFor(l) filled[slot] = true end
                 break
             end
         end
@@ -627,15 +715,29 @@ local function SnapshotTrade()
         local id = type(link) == "string" and tonumber(link:match("item:(%d+)"))
         if id then ids[#ids + 1] = id end
     end
-    lastTrade = { partner = partner, ids = ids }
+    -- How many of each you have now (items in the trade are still in your bags)
+    local before = {}
+    for _, id in ipairs(ids) do before[id] = before[id] or BagCount(id) end
+    lastTrade = { partner = partner, ids = ids, before = before }
 end
 
--- The trade went through: mark what we gave
-local function TradeDone()
+-- The trade went through: mark what we gave. onlyGone: we didn't see the
+-- "Trade complete" message, so count only items that left your bags.
+local function TradeDone(onlyGone)
     if not lastTrade or not lastTrade.partner then return end
     local name = lastTrade.partner
     local done = {}
+    local gone = {}
+    if onlyGone then
+        for id, n in pairs(lastTrade.before or {}) do
+            local now = BagCount(id)
+            if n and now and now < n then gone[id] = n - now end
+        end
+        if not next(gone) then lastTrade = nil return end -- cancelled, or the game won't say
+    end
     for _, id in ipairs(lastTrade.ids) do
+      if not onlyGone or (gone[id] or 0) > 0 then
+        if onlyGone then gone[id] = gone[id] - 1 end
         local found
         -- Only items meant for this player: an ordinary trade of the same item
         -- (your own copy, say) never touches the held list.
@@ -649,6 +751,7 @@ local function TradeDone()
             l.held, l.tradedAt, l.awaitingLoot = "traded", time(), nil
             done[#done + 1] = LinkFor(l)
         end
+      end
     end
     lastTrade = nil
     if #done > 0 then
@@ -671,7 +774,7 @@ local function CheckTimers()
                 print(ns.CHAT .. Skin.WARN .. LinkFor(l) .. " can only be traded for " .. math.floor(left / 60) .. " more minutes.|r")
             elseif left == "expired" then
                 warned[l] = true
-                print(ns.CHAT .. Skin.BAD .. LinkFor(l) .. " can't be traded any more (its trade time ran out).|r")
+                print(ns.CHAT .. Skin.BAD .. LinkFor(l) .. " can't be traded any more: its trade time ran out.|r")
             end
         end
     end
@@ -686,17 +789,23 @@ for _, e in ipairs({ "TRADE_SHOW", "TRADE_CLOSED", "TRADE_ACCEPT_UPDATE", "TRADE
     pcall(ev.RegisterEvent, ev, e)
 end
 local timerAt = 0
-ev:SetScript("OnEvent", function(_, event, a1, a2)
+local function OnHeldEvent(_, event, a1, a2)
     if event == "TRADE_SHOW" then
         local n = ns.SafeCall(UnitName, "NPC")
         if (type(n) ~= "string" or ns.IsSecret(n)) and TradeFrameRecipientNameText then n = TradeFrameRecipientNameText:GetText() end
         partner = type(n) == "string" and not ns.IsSecret(n) and n ~= "" and n or nil
         lastTrade = nil
+        for k in pairs(filled) do filled[k] = nil end
         if partner then C_Timer.After(0.3, FillTrade) end
     elseif event == "TRADE_PLAYER_ITEM_CHANGED" or event == "TRADE_ACCEPT_UPDATE" then
         if partner then SnapshotTrade() end
     elseif event == "TRADE_CLOSED" then
         partner = nil
+        -- If "Trade complete" never shows (it can be hidden in instances),
+        -- check the bags a moment later: what left them was traded
+        local snap = lastTrade
+        if snap then C_Timer.After(1.5, function() if lastTrade == snap then TradeDone(true) end end) end
+        for k in pairs(filled) do filled[k] = nil end
     elseif event == "UI_INFO_MESSAGE" then
         local msg = type(a2) == "string" and a2 or a1
         if type(msg) == "string" and not ns.IsSecret(msg) and (msg == ERR_TRADE_COMPLETE or msg == "Trade complete.") then
@@ -710,4 +819,6 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
         end
         if win and win:IsShown() then ns.RefreshHeld() end
     end
-end)
+end
+ev:SetScript("OnEvent", OnHeldEvent)
+function ns.TestHeldEvent(event, ...) OnHeldEvent(nil, event, ...) end

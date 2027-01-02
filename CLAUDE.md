@@ -67,21 +67,22 @@ Soft reserves (SR) and hard reserves (HR): later, user's call.
   `db.mlPos`, default TOP 0,-140; not chained beside LootFrame): drops list on
   the left (ROWS 8, click = sel), right pane for `sel` with Roll/Give/DE chips
   and one of: roll pane (live rolls via ns.SortedRollOff/RollTieWith/
-  RollSameTier, own Roll MS/OS via RandomRoll, Award with Counts as +1 and a
+  RollSameTier, Award with Counts as +1 and a
   second-click "Award anyway" when not top/tied, DE, Stop rolls → ns.CloseRoll),
   give pane (search + 2x6 class-sorted grid, then Main spec/Off spec or Give
   below epic → Hand), DE pane (confirm → Hand). No BatonGiveConfirm any more;
   BatonPlayerPicker only for choosing the disenchanter (placed over the ML
   window). ns.ShowRollWindow defers to ns.MLPanelTakesRoll() while the window is
-  shown; on LOOT_CLOSED a running roll moves to the small BatonRollFrame (which
-  also has Roll MS/OS). row.buttons.{Roll,Give,DE}._scripts.OnClick kept as
+  shown; on LOOT_CLOSED a running roll moves to the small BatonRollFrame . Since 1.0.10 the
+  master looter rolls from the raider popup: Loot.lua Say() feeds
+  ns.OnRollAnnounce locally, and RollPopup Show() ignores the chat echo). row.buttons.{Roll,Give,DE}._scripts.OnClick kept as
   shims for tests. Older notes below describe the pre-1.0.2 panel.
   `MasterLoot.lua`: panel `BatonMLFrame` beside LootFrame on LOOT_OPENED when
   `ns.IsMasterLooter()` (GetLootMethod or C_PartyInfo.GetLootMethod, 2 =
   master; raidID is me). Items: GetLootSlotLink/Info ≥ GetLootThreshold.
   Candidates: GetMasterLootCandidate(slot, 1..40); GiveNow → GiveMasterLoot
   (Gargul's PackMule does the same on Forever). Give below epic (quality < 4) → picker → Hand(item, name, nil) at once: rollType nil, winRoll "assigned", raid chat not RW, no +1, no right-click toggle. Epic Give → `BatonPlayerPicker`
-  → `BatonGiveConfirm` (MS / OS / Cancel) → announce "<link> goes to X (MS,
+  → `BatonGiveConfirm` (MS / OS / Cancel) → announce "<link> was awarded to X. Congrats! (MS,
   assigned)" → `ns.RecordGive` (entry.assigned, winRoll.choice "MS
   (assigned)"). DE → `ns.Disenchanter()` (raid.enchanter or db.enchanter;
   `/baton de`) → rollType "DE", winRoll "disenchanted"; Discord line "→
@@ -93,8 +94,11 @@ Soft reserves (SR) and hard reserves (HR): later, user's call.
   `RollPopup.lua`: raider popup (`BatonRollPopup`, pos `db.popupPos`, off via
   `db.rollPopup = false`). Driven by parsing Baton's own announcements in
   CHAT_MSG_RAID_WARNING/RAID/RAID_LEADER/PARTY/PARTY_LEADER (`ns.OnRollAnnounce`:
-  "Roll <link> · /roll = MS, /roll 99 = OS · … · Ns", "<link> goes to X (…)",
-  "Roll for <link> cancelled.", "Rolls closed for/No rolls for <link>.") — no
+  since 1.0.10 Gargul's wording: "You have N seconds to roll on <link> - /roll = MS,
+  /roll 99 = OS · MS > OS, MS +1 > OS" (the "MS +1 > OS" note marks it as Baton's),
+  "Stop your rolls!", "<link> was awarded to X. Congrats! (MS +1, rolled 87 · now +2)",
+  "<link> will be disenchanted by X.", "Roll for <link> cancelled."; still reads
+  older Baton's "Roll <link> · …", "<link> goes to X (…)", "Rolls closed for <link>.") — no
   addon comms, which are blocked in encounters. If you change announce text in
   Loot.lua, change these patterns too. Buttons call RandomRoll(1,100/99); own
   result via `ns.ParseRoll` in `ns.OnPopupRoll`. Test roll-offs feed Say text

@@ -181,10 +181,10 @@ end
 
 local function Show(link, seconds, source)
     if ns.db.rollPopup == false then return end
-    -- You're running this roll-off: the roll window already has it
-    if source ~= "test" and ns.MyOpenRollLink and ns.MyOpenRollLink() == link then return end
     if not pop then Create() end
     local id = ItemID(link)
+    -- Already showing this roll-off (your own: once from Baton, once back from chat)
+    if state and state.itemID == id and not state.closed and not state.result and source ~= "test" then return end
     state = { link = link, itemID = id, seconds = seconds, ends = GetTime() + seconds, source = source }
     local q = ns.ItemQualityFromLink and ns.ItemQualityFromLink(link, id) or 4
     pop.iconFrame:SetItem(id, q, Icon(id))
@@ -198,7 +198,7 @@ local function Show(link, seconds, source)
 end
 
 local function Finish(result, hideAfter, reshow)
-    if not state then return end
+    if not state or state.result then return end
     if reshow and pop then
         pop:Show()
         Skin.Backdrop(pop, Skin.C.bg, Skin.C.accent) -- gold edge: it's yours
@@ -224,15 +224,16 @@ function ns.OnRollAnnounce(msg)
         Show(link, tonumber(msg:match("(%d+)s$")) or 20)
         return
     end
-    -- Gargul: "You have 30 seconds to roll on [item]" (maybe " - note")
+    -- "You have 30 seconds to roll on [item]" (maybe " - note"): Gargul, and
+    -- Baton since 1.0.10 (its note has the +1 rule)
     local secs, glink = msg:match("^You have (%d+) seconds to roll on (|c[^|]+|Hitem:.-|h|r)")
     if glink then
-        Show(glink, tonumber(secs) or 30, "gargul")
+        Show(glink, tonumber(secs) or 30, not msg:find("MS +1 > OS", 1, true) and "gargul" or nil)
         return
     end
     if not state then return end
-    -- Gargul: "Stop your rolls!" (no item; it's the open one)
-    if state.source == "gargul" and msg:find("^Stop your rolls") then
+    -- "Stop your rolls!" (no item; it's the open one)
+    if msg:find("^Stop your rolls") then
         state.closed = true
         Refresh()
         -- If the item is handed out without a message, don't stay up forever
@@ -245,11 +246,21 @@ function ns.OnRollAnnounce(msg)
     if not gl2 then gl2, gwinner = msg:match("^(|c[^|]+|Hitem:.-|h|r) was awarded to (.-) for .-%. Congrats") end
     if gl2 and ItemID(gl2) == state.itemID then
         gwinner = gwinner:gsub("%-.*$", "")
+        local how = msg:match("Congrats! %((.-)%)") -- Baton adds how they won
+        how = how and how:gsub(" · now %+%d+", "") or nil
         local me = ns.FirstName(gwinner) == ns.FirstName(UnitName("player"))
-        Finish(me and (Skin.GOOD .. "You won it!|r") or (Skin.MUTED .. "Won by|r " .. gwinner), me and 8 or 4, me)
+        local tail = how and (" (" .. how .. ")") or ""
+        Finish(me and (Skin.GOOD .. "You won it!" .. tail .. "|r") or (Skin.MUTED .. "Won by|r " .. gwinner .. Skin.MUTED .. tail .. "|r"), me and 8 or 4, me)
+        return
+    end
+    -- "[item] will be disenchanted by Name."
+    local gl3 = msg:match("^(|c[^|]+|Hitem:.-|h|r) will be disenchanted by ")
+    if gl3 and ItemID(gl3) == state.itemID then
+        Finish(Skin.MUTED .. "Disenchanted|r", 3)
         return
     end
     -- "[item] goes to Name (MS +1, rolled 87)"
+    -- Older Baton: "[item] goes to Name (MS +1, rolled 87)", "Rolls closed for [item]."
     local l2, winner, how = msg:match("^(|c[^|]+|Hitem:.-|h|r) goes to (.-) %((.-)%)")
     if l2 and ItemID(l2) == state.itemID then
         local me = ns.FirstName(winner) == ns.FirstName(UnitName("player"))
@@ -291,6 +302,8 @@ end
 -- announced (you, if you rolled main spec above 70).
 ------------------------------------------------------------------------
 -- The running popup test, if any, and a way to stop it (Test mode tab)
+function ns.TestPopupStateAny() return state end
+
 function ns.TestPopupState()
     if state and state.test and not state.result then return state end
 end
@@ -304,9 +317,9 @@ end
 
 function ns.TestPopup()
     local it = ns.TEST_ITEMS[2]
-    ns.OnRollAnnounce("Roll " .. it.link .. " · /roll = MS, /roll 99 = OS · MS > OS, MS +1 > OS · 15s")
+    ns.OnRollAnnounce("You have 15 seconds to roll on " .. it.link .. " - /roll = MS, /roll 99 = OS · MS > OS, MS +1 > OS")
     if not state then
-        print(ns.CHAT .. "the roll popup is turned off. Switch it on under Raiders first.")
+        print(ns.CHAT .. "the roll popup is turned off. Turn it on in Settings first.")
         return
     end
     state.test = true
@@ -316,8 +329,8 @@ function ns.TestPopup()
         if state ~= mine then return end
         local me = UnitName("player")
         local won = mine.rolledValue and mine.kind == "MS" and mine.rolledValue > 70
-        local msg = won and string.format("%s goes to %s (MS, rolled %d)", it.link, me, mine.rolledValue)
-            or string.format("%s goes to Bun Bunbun (MS, rolled 71)", it.link)
+        local msg = won and string.format("%s was awarded to %s. Congrats! (MS, rolled %d)", it.link, me, mine.rolledValue)
+            or string.format("%s was awarded to Bun Bunbun. Congrats! (MS, rolled 71)", it.link)
         print(ns.CHAT .. "|cff9499a8[test]|r " .. msg)
         ns.OnRollAnnounce(msg)
     end)

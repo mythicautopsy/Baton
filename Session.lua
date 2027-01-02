@@ -76,6 +76,16 @@ function ns.StartRaid()
     local id = string.format("%s-%s", Today(), tostring(instanceID or 0))
     local raid = ns.db.raids[id]
     if not raid then
+        -- Past midnight (or back after a disconnect): carry on with the same
+        -- instance's night if it started in the last 8 hours, rather than a new one
+        local now, best = time(), nil
+        for _, r in pairs(ns.db.raids) do
+            if not r.test and r.instanceID == instanceID and r.started and now - r.started < 8 * 3600
+                and (not best or r.started > best.started) then best = r end
+        end
+        if best then id, raid = best.id, best end
+    end
+    if not raid then
         raid = {
             id = id, date = Today(), started = time(), instance = name or "Raid",
             instanceID = instanceID, difficulty = difficultyName,
@@ -449,7 +459,7 @@ function ns.DiscordLootLog(raid, minQuality, kind)
                 elseif l.allPassed then
                     lines[#lines + 1] = string.format("%s %s → *everyone passed*", mark, item)
                 elseif l.held == "held" then
-                    lines[#lines + 1] = string.format("%s %s → *held, to roll at the end*", mark, item)
+                    lines[#lines + 1] = string.format("%s %s → *held, not rolled yet*", mark, item)
                 else
                     lines[#lines + 1] = string.format("%s %s%s → **%s**%s%s", mark, item,
                         (l.count or 1) > 1 and (" ×" .. l.count) or "",
