@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.11
+
+- **Ready check window closes by itself** 3 seconds after everyone's ready, instead of waiting for the check to run out. If anyone isn't ready or doesn't answer, it stays open so you can see who.
+- **Pull when everyone's ready** (Settings → Raid bar, off to start with): after a ready check you started, if everyone who's online is ready, the pull countdown starts by itself, using your pull time. Click **Pull** on the raid bar to stop it. It never starts for someone else's ready check, or in combat.
+
 ## 1.0.10
 
 - **Your own roll popup.** As master looter you now get the same roll popup as everyone else, so you can roll MS or OS on what you're rolling off. The Roll MS / Roll OS buttons in the Roll-off window and the master loot window are gone (they covered the item name).

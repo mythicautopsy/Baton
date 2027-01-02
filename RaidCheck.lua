@@ -9,7 +9,8 @@
 --                               [Role check] [Ready check]
 --
 -- Opens when a ready check starts and you can lead (or you clicked Ready on
--- the raid bar). Closes by itself a few seconds after everyone is ready.
+-- the raid bar). Closes by itself 3 seconds after everyone is ready, and if
+-- you started the check with "Pull when everyone's ready" on, starts the pull.
 -- Escape doesn't close it (it would, every time you close a whisper).
 
 local _, ns = ...
@@ -272,12 +273,12 @@ local function Create()
         t = t + dt
         if t < 0.25 then return end
         t = 0
-        if check.active then
-            Refresh()
-            if GetTime() > check.ends + 1 then ns._RaidCheckEnd() end
-        elseif check.closeAt and GetTime() > check.closeAt then
+        if check.closeAt and GetTime() > check.closeAt then
             check.closeAt = nil
             self:Hide()
+        elseif check.active then
+            Refresh()
+            if GetTime() > check.ends + 1 then ns._RaidCheckEnd() end
         end
     end)
 end
@@ -300,6 +301,7 @@ function ns.StartReadyCheck()
     if not IsInGroup() then print(ns.CHAT .. "you're not in a group.") return end
     if check.active then ns.ShowRaidCheck() return end
     if not CanLead() then print(ns.CHAT .. "only the leader or an assist can start a ready check.") ns.ShowRaidCheck() return end
+    check.mineUntil = GetTime() + 5 -- this check is yours (for the auto pull)
     if DoReadyCheck then DoReadyCheck() end
     ns.ShowRaidCheck()
 end
@@ -313,14 +315,42 @@ function ns.StartRoleCheck()
     ns.ShowRaidCheck()
 end
 
-local function OnStart(timeLeft)
+local function OnStart(timeLeft, starter)
     check.active = true
     check.status = {}
     check.closeAt = nil
+    check.allReady = nil
+    local me = UnitName("player")
+    check.mine = (check.mineUntil and GetTime() < check.mineUntil)
+        or (type(starter) == "string" and not ns.IsSecret(starter) and me and ns.NameKey(starter) == ns.NameKey(me)) or false
+    check.mineUntil = nil
     local secs = tonumber(timeLeft)
     if not secs or ns.IsSecret(secs) then secs = 30 end
     check.ends = GetTime() + secs
     if CanLead() then ns.ShowRaidCheck() end
+end
+
+-- Everyone who's online has clicked ready
+local function EveryoneReady()
+    local any = false
+    for _, m in ipairs(Members()) do
+        if m.online then
+            if check.status[m.name] ~= "ready" then return false end
+            any = true
+        end
+    end
+    return any
+end
+
+-- Once per check: close the window in 3 seconds and, if you started the check
+-- and asked for it, start the pull countdown
+local function OnEveryoneReady()
+    if check.allReady then return end
+    check.allReady = true
+    check.closeAt = GetTime() + 3
+    if ns.db.autoPull and check.mine and not InCombatLockdown() and ns.StartPull then
+        ns.StartPull()
+    end
 end
 
 function ns._RaidCheckEnd()
@@ -337,7 +367,7 @@ function ns._RaidCheckEnd()
             if s == nil or s == "waiting" then check.status[m.name] = "noanswer" end
         end
     end
-    if all then check.closeAt = GetTime() + 6 end
+    if all then OnEveryoneReady() end
     Refresh()
 end
 
@@ -348,9 +378,12 @@ for _, e in ipairs({ "READY_CHECK", "READY_CHECK_CONFIRM", "READY_CHECK_FINISHED
 end
 ev:SetScript("OnEvent", function(_, event, a1, a2)
     if event == "READY_CHECK" then
-        OnStart(a2)
+        OnStart(a2, a1)
     elseif event == "READY_CHECK_CONFIRM" then
-        if check.active then ReadStatus() end
+        if check.active then
+            ReadStatus()
+            if EveryoneReady() then OnEveryoneReady() end
+        end
         Refresh()
     elseif event == "READY_CHECK_FINISHED" then
         ns._RaidCheckEnd()

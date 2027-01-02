@@ -939,6 +939,9 @@ local function CreateSettingsPage(parent)
         if on ~= (ns.db.raidBar ~= false) then ns.ToggleRaidBar() end
     end)
     PlaceControl(rb, page.raidBar, top)
+    _, _, top = CardRow(rb, "Pull when everyone's ready", "After your ready check, if everyone's ready, the pull starts. Click Pull to stop it.", 40)
+    page.autoPull = Skin.Toggle(rb, function(on) ns.db.autoPull = on end)
+    PlaceControl(rb, page.autoPull, top)
     CardRow(rb, "Pull time", "Right-click Pull on the bar to change it there too.", 0, 34)
     page.pullChips = Chips(rb, { 5, 10, 15 }, function(v) return v .. "s" end, 46, 6,
         function(v) ns.db.pullSeconds = v if ns.RefreshRaidBar then ns.RefreshRaidBar() end ns.RefreshUI() end)
@@ -1028,6 +1031,7 @@ function RefreshSettings()
     for v, chip in pairs(page.scaleChips) do chip:SetSelected(math.abs(v - sc) < 0.01) end
     page.sounds:SetChecked(ns.db.lootSounds ~= false)
     page.raidBar:SetChecked(ns.db.raidBar ~= false)
+    page.autoPull:SetChecked(ns.db.autoPull == true)
     local ps = tonumber(ns.db.pullSeconds) or 10
     for v, chip in pairs(page.pullChips) do chip:SetSelected(v == ps) end
     local function Who(fs, clear, name, what, cmd)

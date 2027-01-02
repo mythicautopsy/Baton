@@ -73,6 +73,13 @@ local function Pull()
     ns.RefreshRaidBar()
 end
 
+-- Start the pull countdown unless one is already running (the ready check's
+-- "Pull when everyone's ready"; clicking Pull on the bar still cancels it)
+function ns.StartPull()
+    if GetTime() < pullEnds then return end
+    Pull()
+end
+
 ------------------------------------------------------------------------
 -- Break timer: a raid warning at the start, one minute before the end and
 -- at the end, and a countdown on the bar. Other leaders with Baton see the
